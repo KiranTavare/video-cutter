@@ -561,7 +561,8 @@ async function doCut() {
 
     if (fresh.separate) {
       var outputs = [];
-      var order = Core.sortSegments(state.segments).map(function (s) {
+      /* keep the numbering he heard in the list, even if he marked them out of order */
+      var order = state.segments.map(function (s) {
         return { start: s.start, end: s.end };
       });
       for (var i = 0; i < order.length; i++) {
