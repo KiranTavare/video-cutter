@@ -14,12 +14,13 @@ var state = {
   segments: [],       // {start, end} in seconds, in the order they were added
   mode: "remove",
   quality: "same",
-  resultURL: null,
+  resultURLs: [],
   busy: false,
   ff: null,
   ffPromise: null,
   abort: null,
-  playStopAt: null
+  playStopAt: null,
+  stopTimer: null
 };
 
 /* ---------------- speaking ---------------- */
@@ -28,7 +29,13 @@ function announce(el, text) {
   el.textContent = "";
   window.setTimeout(function () { el.textContent = text; }, 80);
 }
-function say(text) { announce($("status"), text); }
+var announceTimers = {};
+function say(text) {
+  /* a fresh message replaces anything a typed boundary was about to say */
+  window.clearTimeout(announceTimers.start);
+  window.clearTimeout(announceTimers.end);
+  announce($("status"), text);
+}
 function sayProgress(text) {
   var el = $("progress");
   el.hidden = false;
@@ -41,10 +48,85 @@ function num(el) {
   var v = parseFloat(el.value);
   return isFinite(v) ? v : NaN;
 }
-function setNum(el, v) {
-  el.value = String(Math.max(0, Math.round(v * 10) / 10));
-}
 function spokenPart(i) { return "part " + (i + 1); }
+
+/* ---------------- time fields ---------------- */
+
+function readBoundary(prefix) {
+  var m = num($(prefix + "-min"));
+  var s = num($(prefix + "-sec"));
+  var ms = num($(prefix + "-ms"));
+  return Core.joinTime(isFinite(m) ? m : 0, isFinite(s) ? s : 0, isFinite(ms) ? ms : 0);
+}
+
+function writeBoundary(prefix, seconds) {
+  var t = Core.splitTime(seconds);
+  $(prefix + "-min").value = String(t.minutes);
+  $(prefix + "-sec").value = String(t.seconds);
+  $(prefix + "-ms").value = String(t.milliseconds);
+}
+
+function echoBoundary(prefix) {
+  var v = readBoundary(prefix);
+  $(prefix + "-echo").textContent = (prefix === "start" ? "Start: " : "End: ") +
+    Core.spoken(v) + ".";
+}
+
+/* Put a typed value back into whole minutes, seconds and milliseconds. */
+function normaliseBoundary(prefix) {
+  var v = readBoundary(prefix);
+  writeBoundary(prefix, v);
+  echoBoundary(prefix);
+  return v;
+}
+
+function announceBoundarySoon(prefix) {
+  window.clearTimeout(announceTimers[prefix]);
+  announceTimers[prefix] = window.setTimeout(function () {
+    say((prefix === "start" ? "Start of the part: " : "End of the part: ") +
+      Core.spoken(readBoundary(prefix)) + ".");
+  }, 450);
+}
+
+["start", "end"].forEach(function (prefix) {
+  ["-min", "-sec", "-ms"].forEach(function (suffix) {
+    var el = $(prefix + suffix);
+    el.addEventListener("change", function () {
+      normaliseBoundary(prefix);
+      announceBoundarySoon(prefix);
+    });
+  });
+});
+
+function stepBoundary(prefix, delta) {
+  var v = Math.max(0, readBoundary(prefix) + delta);
+  writeBoundary(prefix, v);
+  echoBoundary(prefix);
+  say((prefix === "start" ? "Start of the part: " : "End of the part: ") + Core.spoken(v) + ".");
+}
+
+function boundaryFromPlayer(prefix, spokenAs) {
+  if (!state.file) { say("Open a video first."); return; }
+  var at = $("player").currentTime;
+  writeBoundary(prefix, at);
+  echoBoundary(prefix);
+  say(spokenAs + " " + Core.spoken(at) + ".");
+}
+
+$("btn-start-minus1").addEventListener("click", function () { stepBoundary("start", -1); });
+$("btn-start-plus1").addEventListener("click", function () { stepBoundary("start", 1); });
+$("btn-start-minus01").addEventListener("click", function () { stepBoundary("start", -0.1); });
+$("btn-start-plus01").addEventListener("click", function () { stepBoundary("start", 0.1); });
+$("btn-end-minus1").addEventListener("click", function () { stepBoundary("end", -1); });
+$("btn-end-plus1").addEventListener("click", function () { stepBoundary("end", 1); });
+$("btn-end-minus01").addEventListener("click", function () { stepBoundary("end", -0.1); });
+$("btn-end-plus01").addEventListener("click", function () { stepBoundary("end", 0.1); });
+$("btn-start-here").addEventListener("click", function () {
+  boundaryFromPlayer("start", "Start marked at");
+});
+$("btn-end-here").addEventListener("click", function () {
+  boundaryFromPlayer("end", "End marked at");
+});
 
 /* ---------------- opening a video ---------------- */
 
@@ -95,19 +177,18 @@ function afterLength(file, duration) {
   state.duration = Math.round(duration * 1000) / 1000;
   var mb = Math.round(file.size / 1048576 * 10) / 10;
   $("video-info").textContent = file.name + ", " + mb + " megabytes, " +
-    Core.spoken(state.duration) + " long.";
+    Core.spokenLength(state.duration) + " long.";
   if (file.size > 250 * 1048576) {
     $("video-info").textContent += " This is a very large file, so cutting may fail on a phone;" +
       " choose the smaller picture size if it does.";
   }
-  $("start").max = String(Math.floor(state.duration));
-  $("end").max = String(Math.floor(state.duration));
-  $("end").value = String(Math.floor(state.duration));
-  echoMark();
+  writeBoundary("end", state.duration);
+  echoBoundary("start");
+  echoBoundary("end");
   updatePlan();
-  say("Video opened. " + file.name + " is " + Core.spoken(state.duration) +
-    " long. Now type the start and the end of the first part you want to mark, in seconds.");
-  $("start").focus();
+  say("Video opened. " + file.name + " is " + Core.spokenLength(state.duration) +
+    " long. Mark the start and the end of the first part, in minutes, seconds and milliseconds.");
+  $("start-min").focus();
 }
 
 async function readLengthWithEngine() {
@@ -139,15 +220,18 @@ $("btn-play").addEventListener("click", function () {
   say("Playing.");
 });
 $("btn-pause").addEventListener("click", function () {
-  $("player").pause();
+  stopPlayback();
   say("Paused at " + Core.spoken($("player").currentTime) + ".");
 });
-$("btn-back").addEventListener("click", function () {
-  jump(-10);
+$("btn-restart").addEventListener("click", function () {
+  if (!state.file) { say("Open a video first."); return; }
+  stopPlayback();
+  $("player").currentTime = 0;
+  $("player").play();
+  say("Playing from the very beginning.");
 });
-$("btn-forward").addEventListener("click", function () {
-  jump(10);
-});
+$("btn-back").addEventListener("click", function () { jump(-10); });
+$("btn-forward").addEventListener("click", function () { jump(10); });
 function jump(by) {
   var p = $("player");
   p.currentTime = Math.max(0, Math.min(state.duration || p.duration || 0, p.currentTime + by));
@@ -155,72 +239,61 @@ function jump(by) {
 }
 $("btn-where").addEventListener("click", function () {
   var p = $("player");
-  var at = Core.spoken(p.currentTime);
-  say("At " + at + (p.paused ? ", paused." : ", playing."));
+  say("At " + Core.spoken(p.currentTime) + (p.paused ? ", paused." : ", playing."));
 });
 
-/* Play just one marked part, so its two edges can be checked by ear. */
+/* Play one stretch of the video, so both of its edges can be checked by ear. */
+function stopPlayback() {
+  $("player").pause();
+  state.playStopAt = null;
+  window.clearTimeout(state.stopTimer);
+  state.stopTimer = null;
+}
+
+function playRange(start, end, label) {
+  var p = $("player");
+  stopPlayback();
+  state.playStopAt = end;
+  p.currentTime = start;
+  p.play();
+  say(label);
+  state.stopTimer = window.setTimeout(function () {
+    if (state.playStopAt != null) {
+      stopPlayback();
+      say("End of the part.");
+    }
+  }, Math.max(0, (end - start) * 1000) + 60);
+}
 function playPart(i) {
   var seg = state.segments[i];
   if (!seg) return;
-  var p = $("player");
-  state.playStopAt = seg.end;
-  p.currentTime = seg.start;
-  p.play();
-  say("Playing " + spokenPart(i) + ", from " + Core.spoken(seg.start) + " to " +
-    Core.spoken(seg.end) + ".");
+  playRange(seg.start, seg.end, "Playing " + spokenPart(i) + ", from " +
+    Core.spoken(seg.start) + " to " + Core.spoken(seg.end) + ".");
 }
 $("player").addEventListener("timeupdate", function () {
-  if (state.playStopAt != null && $("player").currentTime >= state.playStopAt - 0.06) {
-    $("player").pause();
-    state.playStopAt = null;
+  if (state.playStopAt != null && $("player").currentTime >= state.playStopAt - 0.03) {
+    stopPlayback();
     say("End of the part.");
   }
 });
 
 /* ---------------- marking a part ---------------- */
 
-function echoMark() {
-  var s = num($("start")), e = num($("end"));
-  var bits = [];
-  if (isFinite(s)) bits.push("Start " + Core.spoken(s));
-  if (isFinite(e)) bits.push("end " + Core.spoken(e));
-  if (isFinite(s) && isFinite(e) && e > s) bits.push("length " + Core.spoken(e - s));
-  $("mark-echo").textContent = bits.length ? bits.join(", ") + "." : "";
-}
-["start", "end"].forEach(function (id) {
-  $(id).addEventListener("input", echoMark);
-  $(id).addEventListener("change", echoMark);
-});
-
-function step(id, by) {
-  var el = $(id);
-  var v = num(el);
-  if (!isFinite(v)) v = 0;
-  setNum(el, Math.max(0, v + by));
-  echoMark();
-  say((id === "start" ? "Start " : "End ") + Core.spoken(num(el)) + ".");
-}
-$("btn-start-minus").addEventListener("click", function () { step("start", -1); });
-$("btn-start-plus").addEventListener("click", function () { step("start", 1); });
-$("btn-end-minus").addEventListener("click", function () { step("end", -1); });
-$("btn-end-plus").addEventListener("click", function () { step("end", 1); });
-$("btn-start-here").addEventListener("click", function () {
-  setNum($("start"), $("player").currentTime);
-  echoMark();
-  say("Start set to " + Core.spoken(num($("start"))) + ".");
-});
-$("btn-end-here").addEventListener("click", function () {
-  setNum($("end"), $("player").currentTime);
-  echoMark();
-  say("End set to " + Core.spoken(num($("end"))) + ".");
-});
-
 $("btn-add").addEventListener("click", addSegment);
+$("btn-preview-part").addEventListener("click", previewMarkedPart);
+
+function previewMarkedPart() {
+  if (!state.file) { say("Open a video first."); return; }
+  var s = readBoundary("start"), e = readBoundary("end");
+  var err = Core.checkSegment(s, e, state.duration, []);
+  if (err) { say(err); return; }
+  playRange(s, e, "Playing the part you are marking, from " + Core.spoken(s) + " to " +
+    Core.spoken(e) + ".");
+}
 
 function addSegment() {
   if (!state.file) { say("Open a video first."); return; }
-  var s = num($("start")), e = num($("end"));
+  var s = readBoundary("start"), e = readBoundary("end");
   var err = Core.checkSegment(s, e, state.duration, state.segments);
   if (err) { say(err); return; }
   state.segments.push({ start: s, end: e });
@@ -228,13 +301,42 @@ function addSegment() {
   var n = state.segments.length;
   say("Part " + n + " added: from " + Core.spoken(s) + " to " + Core.spoken(e) + ", " +
     Core.spoken(e - s) + " long. " + planText());
-  var next = Math.min(e + 1, Math.floor(state.duration));
-  setNum($("start"), next);
-  setNum($("end"), Math.min(next + 30, Math.floor(state.duration)));
-  echoMark();
+  var nextStart = Math.min(e + 1, Math.floor(state.duration));
+  writeBoundary("start", nextStart);
+  writeBoundary("end", Math.min(nextStart + 30, Math.floor(state.duration)));
+  echoBoundary("start");
+  echoBoundary("end");
 }
 
 /* ---------------- the list of marked parts ---------------- */
+
+function boundaryGroup(i, which, seconds) {
+  var wrap = document.createElement("div");
+  var row = document.createElement("div");
+  row.className = "row";
+  [["min", "minutes", 0, 999, 1], ["sec", "seconds", 0, 59, 1], ["ms", "milliseconds", 0, 999, 10]]
+    .forEach(function (spec) {
+      var box = document.createElement("div");
+      var label = document.createElement("label");
+      var id = "seg-" + i + "-" + which + "-" + spec[0];
+      label.setAttribute("for", id);
+      label.textContent = "Part " + (i + 1) + " " + which + ": " + spec[1];
+      var input = document.createElement("input");
+      input.type = "number";
+      input.id = id;
+      input.inputMode = "numeric";
+      input.min = String(spec[2]);
+      input.max = String(spec[3]);
+      input.step = String(spec[4]);
+      var t = Core.splitTime(seconds);
+      input.value = String(spec[0] === "min" ? t.minutes : spec[0] === "sec" ? t.seconds : t.milliseconds);
+      box.appendChild(label);
+      box.appendChild(input);
+      row.appendChild(box);
+    });
+  wrap.appendChild(row);
+  return wrap;
+}
 
 function renderSegments() {
   var list = $("segment-list");
@@ -242,7 +344,6 @@ function renderSegments() {
   $("segments-empty").hidden = state.segments.length > 0;
   state.segments.forEach(function (seg, i) {
     var li = document.createElement("li");
-    li.setAttribute("data-index", String(i));
 
     var sum = document.createElement("p");
     sum.className = "seg-summary";
@@ -251,75 +352,51 @@ function renderSegments() {
       " to " + Core.spoken(seg.end) + ", " + Core.spoken(seg.end - seg.start) + " long.";
     li.appendChild(sum);
 
-    var row = document.createElement("div");
-    row.className = "row";
+    li.appendChild(boundaryGroup(i, "start", seg.start));
+    li.appendChild(boundaryGroup(i, "end", seg.end));
 
-    var startWrap = document.createElement("div");
-    var startLabel = document.createElement("label");
-    startLabel.setAttribute("for", "seg-" + i + "-start");
-    startLabel.textContent = "Start of part " + (i + 1) + ", in seconds";
-    var startInput = document.createElement("input");
-    startInput.type = "number";
-    startInput.id = "seg-" + i + "-start";
-    startInput.inputMode = "numeric";
-    startInput.min = "0";
-    startInput.step = "1";
-    startInput.value = String(Core.round3(seg.start));
-    startInput.setAttribute("aria-describedby", "seg-summary-" + i);
-    startWrap.appendChild(startLabel);
-    startWrap.appendChild(startInput);
-
-    var endWrap = document.createElement("div");
-    var endLabel = document.createElement("label");
-    endLabel.setAttribute("for", "seg-" + i + "-end");
-    endLabel.textContent = "End of part " + (i + 1) + ", in seconds";
-    var endInput = document.createElement("input");
-    endInput.type = "number";
-    endInput.id = "seg-" + i + "-end";
-    endInput.inputMode = "numeric";
-    endInput.min = "0";
-    endInput.step = "1";
-    endInput.value = String(Core.round3(seg.end));
-    endInput.setAttribute("aria-describedby", "seg-summary-" + i);
-    endWrap.appendChild(endLabel);
-    endWrap.appendChild(endInput);
-
+    var btns = document.createElement("div");
+    btns.className = "btns";
     var playBtn = document.createElement("button");
     playBtn.type = "button";
     playBtn.textContent = "Play part " + (i + 1);
     playBtn.addEventListener("click", function () { playPart(i); });
-
     var delBtn = document.createElement("button");
     delBtn.type = "button";
     delBtn.textContent = "Remove part " + (i + 1);
     delBtn.addEventListener("click", function () { removeSegment(i); });
-
-    row.appendChild(startWrap);
-    row.appendChild(endWrap);
-    row.appendChild(playBtn);
-    row.appendChild(delBtn);
-    li.appendChild(row);
+    btns.appendChild(playBtn);
+    btns.appendChild(delBtn);
+    li.appendChild(btns);
     list.appendChild(li);
 
     function changed() {
-      var s = parseFloat(startInput.value), e = parseFloat(endInput.value);
+      var s = Core.joinTime(numOr0("seg-" + i + "-start-min"), numOr0("seg-" + i + "-start-sec"), numOr0("seg-" + i + "-start-ms"));
+      var e = Core.joinTime(numOr0("seg-" + i + "-end-min"), numOr0("seg-" + i + "-end-sec"), numOr0("seg-" + i + "-end-ms"));
       var others = state.segments.filter(function (_, k) { return k !== i; });
       var err = Core.checkSegment(s, e, state.duration, others);
-      if (err) {
-        say(err);
-        return;
-      }
+      if (err) { say("Part " + (i + 1) + ": " + err); return; }
       state.segments[i] = { start: s, end: e };
+      writeBoundary("seg-" + i + "-start", s);
+      writeBoundary("seg-" + i + "-end", e);
       sum.textContent = "Part " + (i + 1) + ": from " + Core.spoken(s) +
         " to " + Core.spoken(e) + ", " + Core.spoken(e - s) + " long.";
       updatePlan();
       say("Part " + (i + 1) + " is now from " + Core.spoken(s) + " to " +
         Core.spoken(e) + ", " + Core.spoken(e - s) + " long.");
     }
-    startInput.addEventListener("change", changed);
-    endInput.addEventListener("change", changed);
+    ["start", "end"].forEach(function (which) {
+      ["min", "sec", "ms"].forEach(function (unit) {
+        $(("seg-" + i + "-" + which + "-" + unit)).addEventListener("change", changed);
+      });
+    });
   });
   updatePlan();
+}
+
+function numOr0(id) {
+  var v = num($(id));
+  return isFinite(v) ? v : 0;
 }
 
 function removeSegment(i) {
@@ -344,9 +421,12 @@ document.querySelectorAll('input[name="mode"]').forEach(function (r) {
   r.addEventListener("change", function () {
     state.mode = r.value;
     updatePlan();
-    say((state.mode === "remove"
-      ? "The marked parts will be removed. "
-      : "Only the marked parts will be kept. ") + planText());
+    var lead = state.mode === "remove"
+      ? "The marked parts will be removed and the rest kept. "
+      : state.mode === "separate"
+        ? "Each marked part will be saved as its own video. "
+        : "Only the marked parts will be kept, joined together. ";
+    say(lead + planText());
   });
 });
 $("quality").addEventListener("change", function () {
@@ -401,6 +481,11 @@ function loadEngine() {
   ]).then(function (urls) {
     var FFmpeg = window.FFmpegWASM.FFmpeg;
     var ff = new FFmpeg();
+    ff.on("log", function (e) {
+      window.__engineLog = window.__engineLog || [];
+      window.__engineLog.push(e.message);
+      if (window.__engineLog.length > 300) window.__engineLog.shift();
+    });
     return ff.load({ coreURL: urls[0], wasmURL: urls[1] }).then(function () {
       state.ff = ff;
       sayProgress("The cutting engine is ready.");
@@ -429,11 +514,15 @@ function probe(ff, name) {
 
 $("btn-cut").addEventListener("click", doCut);
 
+var ALWAYS_ON = ["file", "btn-add", "btn-cut", "btn-reset", "quality",
+  "btn-start-minus1", "btn-start-plus1", "btn-start-minus01", "btn-start-plus01",
+  "btn-end-minus1", "btn-end-plus1", "btn-end-minus01", "btn-end-plus01",
+  "btn-start-here", "btn-end-here", "btn-preview-part",
+  "start-min", "start-sec", "start-ms", "end-min", "end-sec", "end-ms"];
+
 function setBusy(busy) {
   state.busy = busy;
-  ["file", "btn-add", "btn-cut", "btn-reset", "start", "end", "quality",
-    "btn-start-minus", "btn-start-plus", "btn-end-minus", "btn-end-plus",
-    "btn-start-here", "btn-end-here"].forEach(function (id) { $(id).disabled = busy; });
+  ALWAYS_ON.forEach(function (id) { if ($(id)) $(id).disabled = busy; });
   $("btn-cancel").hidden = !busy;
   document.querySelectorAll('input[name="mode"]').forEach(function (r) { r.disabled = busy; });
   document.querySelectorAll("#segment-list input, #segment-list button").forEach(function (el) {
@@ -455,7 +544,6 @@ async function doCut() {
   try {
     var ff = await loadEngine();
     var inName = "input" + extOf(state.file.name);
-    var outName = "out.mp4";
     var bytes = new Uint8Array(await state.file.arrayBuffer());
     await ff.writeFile(inName, bytes);
     bytes = null;
@@ -467,66 +555,71 @@ async function doCut() {
     var fresh = Core.plan(state.segments, duration, state.mode);
     if (fresh.error) throw new Error(fresh.error);
 
-    var args = Core.ffmpegArgs({
-      intervals: fresh.intervals,
-      hasVideo: info.hasVideo,
-      hasAudio: info.hasAudio,
-      quality: state.quality,
-      input: inName,
-      output: outName
-    });
-    window.__lastArgs = args; // kept for testing
-
-    var outLength = fresh.keptLength;
-    var lastPct = -1;
-    var progressHandler = function (e) {
-      var secs = (e && e.time ? e.time : 0) / 1000000;
-      var pct = Math.max(0, Math.min(99, Math.round((secs / outLength) * 100)));
-      if (pct >= lastPct + 10) {
-        lastPct = pct;
-        $("progress-text").textContent = "Cutting: " + pct + " percent.";
-        sayProgress("Cutting, " + pct + " percent.");
-      }
-    };
-    ff.on("progress", progressHandler);
-
     state.abort = new AbortController();
-    var code = await ff.exec(args, -1, { signal: state.abort.signal });
-    ff.off("progress", progressHandler);
-    state.abort = null;
-    if (code !== 0) throw new Error("the cutting engine stopped with code " + code);
+    var signal = state.abort.signal;
+    var base = (state.file.name.replace(/\.[^.]+$/, "") || "video");
 
-    var data = await ff.readFile(outName);
-    try { await ff.deleteFile(outName); } catch (e) {}
-    try { await ff.deleteFile(inName); } catch (e) {}
-
-    var blob = new Blob([data.buffer], { type: "video/mp4" });
-    var name = (state.file.name.replace(/\.[^.]+$/, "") || "video") + "-cut.mp4";
-    if (state.resultURL) URL.revokeObjectURL(state.resultURL);
-    state.resultURL = URL.createObjectURL(blob);
-
-    var link = $("download");
-    link.href = state.resultURL;
-    link.setAttribute("download", name);
-    var mb = Math.round(blob.size / 1048576 * 10) / 10;
-    link.textContent = "Download the cut video (" + Core.spoken(outLength) + ", " + mb + " megabytes)";
-    $("result-player").src = state.resultURL;
-
-    var removed = state.mode === "remove"
-      ? "You removed " + Core.plural(state.segments.length, "part", "parts") + ", " +
-        Core.spoken(fresh.markedLength) + " in total. "
-      : "You kept " + Core.plural(state.segments.length, "part", "parts") + ". ";
-    var sizeNote = state.quality === "small"
-      ? "The picture is 720 pixels high."
-      : "The picture size is the same as the original.";
-    $("result-summary").textContent = "The cut video is " + Core.spoken(outLength) +
-      " long. " + removed + sizeNote;
-    $("result").hidden = false;
-    $("progress-text").textContent = "Done.";
-    sayProgress("Cutting finished.");
-    say("Done. The cut video is " + Core.spoken(outLength) + " long and " + mb +
-      " megabytes. " + removed + "Press the download link to save it, or play the result to check it.");
-    link.focus();
+    if (fresh.separate) {
+      var outputs = [];
+      var order = Core.sortSegments(state.segments).map(function (s) {
+        return { start: s.start, end: s.end };
+      });
+      for (var i = 0; i < order.length; i++) {
+        var outName = "part" + (i + 1) + ".mp4";
+        sayProgress("Cutting part " + (i + 1) + " of " + order.length + ".");
+        var args = Core.partArgs({
+          start: order[i].start, end: order[i].end,
+          hasVideo: info.hasVideo, hasAudio: info.hasAudio,
+          quality: state.quality, input: inName, output: outName
+        });
+        window.__lastArgs = window.__lastArgs || [];
+        window.__lastArgs.push(args);
+        var code = await ff.exec(args, -1, { signal: signal });
+        if (code !== 0) throw new Error("the cutting engine stopped with code " + code);
+        var data = await ff.readFile(outName);
+        try { await ff.deleteFile(outName); } catch (e) {}
+        outputs.push({
+          blob: new Blob([data.buffer], { type: "video/mp4" }),
+          length: order[i].end - order[i].start,
+          start: order[i].start,
+          end: order[i].end
+        });
+      }
+      try { await ff.deleteFile(inName); } catch (e) {}
+      state.abort = null;
+      showSeparateResults(base, outputs);
+    } else {
+      var joined = "out.mp4";
+      var jargs = Core.ffmpegArgs({
+        intervals: fresh.intervals,
+        hasVideo: info.hasVideo,
+        hasAudio: info.hasAudio,
+        quality: state.quality,
+        input: inName,
+        output: joined
+      });
+      window.__lastArgs = jargs;
+      var outLength = fresh.keptLength;
+      var lastPct = -1;
+      var progressHandler = function (e) {
+        var secs = (e && e.time ? e.time : 0) / 1000000;
+        var pct = Math.max(0, Math.min(99, Math.round((secs / outLength) * 100)));
+        if (pct >= lastPct + 10) {
+          lastPct = pct;
+          $("progress-text").textContent = "Cutting: " + pct + " percent.";
+          sayProgress("Cutting, " + pct + " percent.");
+        }
+      };
+      ff.on("progress", progressHandler);
+      var jcode = await ff.exec(jargs, -1, { signal: signal });
+      ff.off("progress", progressHandler);
+      state.abort = null;
+      if (jcode !== 0) throw new Error("the cutting engine stopped with code " + jcode);
+      var jdata = await ff.readFile(joined);
+      try { await ff.deleteFile(joined); } catch (e) {}
+      try { await ff.deleteFile(inName); } catch (e) {}
+      showJoinedResult(base, new Blob([jdata.buffer], { type: "video/mp4" }), outLength, fresh);
+    }
   } catch (err) {
     if (err && err.name === "AbortError") {
       say("Cutting stopped. Nothing was saved.");
@@ -541,6 +634,89 @@ async function doCut() {
   }
 }
 
+function sizeNote() {
+  return state.quality === "small"
+    ? "The picture is 720 pixels high."
+    : "The picture size is the same as the original.";
+}
+
+function megabytes(blob) {
+  return Math.round(blob.size / 1048576 * 10) / 10;
+}
+
+function showJoinedResult(base, blob, outLength, plan) {
+  var url = URL.createObjectURL(blob);
+  state.resultURLs.push(url);
+  var link = document.createElement("a");
+  link.className = "download";
+  link.href = url;
+  link.setAttribute("download", base + "-cut.mp4");
+  link.textContent = "Download the cut video (" + Core.spokenLength(outLength) + ", " +
+    megabytes(blob) + " megabytes)";
+  $("results").appendChild(link);
+  $("result-player").src = url;
+  var removed = plan.mode === "remove"
+    ? "You removed " + Core.plural(state.segments.length, "part", "parts") + ", " +
+      Core.spoken(plan.markedLength) + " in total. "
+    : "You kept " + Core.plural(state.segments.length, "part", "parts") + ". ";
+  $("result-summary").textContent = "The cut video is " + Core.spokenLength(outLength) +
+    " long. " + removed + sizeNote();
+  $("result").hidden = false;
+  $("progress-text").textContent = "Done.";
+  sayProgress("Cutting finished.");
+  say("Done. The cut video is " + Core.spokenLength(outLength) + " long and " +
+    megabytes(blob) + " megabytes. " + removed +
+    "Press the download link to save it, or play the result to check it.");
+  link.focus();
+}
+
+function showSeparateResults(base, outputs) {
+  var list = document.createElement("ol");
+  var lengths = outputs.map(function (o) { return Core.spoken(o.length); });
+  outputs.forEach(function (o, i) {
+    var li = document.createElement("li");
+    var p = document.createElement("p");
+    p.textContent = "Part " + (i + 1) + ": from " + Core.spoken(o.start) + " to " +
+      Core.spoken(o.end) + ", " + Core.spoken(o.length) + " long.";
+    var url = URL.createObjectURL(o.blob);
+    state.resultURLs.push(url);
+    var link = document.createElement("a");
+    link.className = "download";
+    link.href = url;
+    link.setAttribute("download", base + "-part" + (i + 1) + ".mp4");
+    link.textContent = "Download part " + (i + 1) + " (" + Core.spoken(o.length) + ", " +
+      megabytes(o.blob) + " megabytes)";
+    var playBtn = document.createElement("button");
+    playBtn.type = "button";
+    playBtn.textContent = "Play part " + (i + 1) + " result";
+    playBtn.addEventListener("click", function () {
+      $("result-player").src = url;
+      $("result-player").play();
+      say("Playing part " + (i + 1) + " result, " + Core.spoken(o.length) + " long.");
+    });
+    var btns = document.createElement("p");
+    btns.appendChild(link);
+    btns.appendChild(playBtn);
+    li.appendChild(p);
+    li.appendChild(btns);
+    list.appendChild(li);
+  });
+  var wrap = document.createElement("div");
+  wrap.appendChild(list);
+  $("results").appendChild(wrap);
+  $("result-player").src = state.resultURLs[state.resultURLs.length - outputs.length];
+  $("result-summary").textContent = outputs.length + " separate videos are ready. " +
+    "Their lengths are " + lengths.join(", ") + ". " + sizeNote();
+  $("result").hidden = false;
+  $("progress-text").textContent = "Done.";
+  sayProgress("Cutting finished.");
+  say("Done. " + outputs.length + " separate videos are ready. " +
+    outputs.map(function (o, i) { return "Part " + (i + 1) + " is " + Core.spoken(o.length) + " long"; }).join(", ") +
+    ". Press each download link to save it, or play a result to check it.");
+  var first = document.querySelector("#results a.download");
+  if (first) first.focus();
+}
+
 $("btn-cancel").addEventListener("click", function () {
   if (state.abort) state.abort.abort();
   say("Stopping the cutting.");
@@ -549,9 +725,11 @@ $("btn-cancel").addEventListener("click", function () {
 function clearResult() {
   $("result").hidden = true;
   $("result-summary").textContent = "";
+  $("results").innerHTML = "";
   $("result-player").removeAttribute("src");
   $("progress-text").textContent = "";
-  if (state.resultURL) { URL.revokeObjectURL(state.resultURL); state.resultURL = null; }
+  state.resultURLs.forEach(function (u) { URL.revokeObjectURL(u); });
+  state.resultURLs = [];
 }
 
 $("btn-reset").addEventListener("click", function () {
@@ -565,6 +743,10 @@ $("btn-reset").addEventListener("click", function () {
   $("listen-body").hidden = true;
   $("listen-hint").hidden = false;
   $("video-info").textContent = "No video open yet.";
+  writeBoundary("start", 0);
+  writeBoundary("end", 0);
+  echoBoundary("start");
+  echoBoundary("end");
   renderSegments();
   $("plan").textContent = "";
   say("Cleared. Open a video to start again.");
@@ -576,24 +758,33 @@ $("btn-reset").addEventListener("click", function () {
 document.addEventListener("keydown", function (e) {
   if (!e.altKey || !e.shiftKey || e.ctrlKey || e.metaKey) return;
   var k = (e.key || "").toLowerCase();
+  var code = e.code || "";
   var handled = true;
   if (k === "o") { $("file").focus(); $("file").click(); }
   else if (k === "p") {
     if ($("player").paused) { $("player").play(); say("Playing."); }
     else { $("player").pause(); say("Paused."); }
   }
+  else if (k === "b") { $("btn-restart").click(); }
   else if (k === "w") { $("btn-where").click(); }
-  else if (k === "s") { $("start").focus(); }
-  else if (k === "e") { $("end").focus(); }
+  else if (code === "BracketLeft" || k === "[") {
+    boundaryFromPlayer("start", "Start marked at");
+  }
+  else if (code === "BracketRight" || k === "]") {
+    boundaryFromPlayer("end", "End marked at");
+  }
+  else if (k === "s") { $("start-min").focus(); }
+  else if (k === "e") { $("end-min").focus(); }
   else if (k === "a") { addSegment(); }
+  else if (k === "v") { previewMarkedPart(); }
   else if (k === "l") {
     var first = document.querySelector("#segment-list input, #segment-list button");
     if (first) first.focus(); else say("No parts marked yet.");
   }
   else if (k === "x") { doCut(); }
   else if (k === "d") {
-    if (state.resultURL) $("download").focus();
-    else say("There is no cut video yet.");
+    var link = document.querySelector("#results a.download");
+    if (link) link.focus(); else say("There is no cut video yet.");
   }
   else handled = false;
   if (handled) e.preventDefault();

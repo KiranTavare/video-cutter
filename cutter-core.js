@@ -10,35 +10,62 @@
 
   function round3(n) { return Math.round(n * 1000) / 1000; }
 
-  /* "1 minute 12 seconds", "2 minutes", "45 seconds", "1 hour 2 minutes" */
-  function spoken(totalSeconds) {
-    var s = Math.max(0, Math.round(totalSeconds));
-    var h = Math.floor(s / 3600); s -= h * 3600;
-    var m = Math.floor(s / 60); s -= m * 60;
-    var parts = [];
-    if (h) parts.push(h + (h === 1 ? " hour" : " hours"));
-    if (m) parts.push(m + (m === 1 ? " minute" : " minutes"));
-    if (s || !parts.length) parts.push(s + (s === 1 ? " second" : " seconds"));
-    return parts.join(" ");
+  /* seconds -> whole minutes, seconds and milliseconds */
+  function splitTime(totalSeconds) {
+    var ms = Math.max(0, Math.round((totalSeconds || 0) * 1000));
+    var minutes = Math.floor(ms / 60000); ms -= minutes * 60000;
+    var seconds = Math.floor(ms / 1000); ms -= seconds * 1000;
+    return { minutes: minutes, seconds: seconds, milliseconds: ms };
   }
 
-  /* "1:12", "0:05", "1:02:03" - for the visible screen */
-  function clock(totalSeconds) {
-    var s = Math.max(0, Math.round(totalSeconds));
-    var h = Math.floor(s / 3600); s -= h * 3600;
-    var m = Math.floor(s / 60); s -= m * 60;
-    var sec = String(s);
-    if (sec.length < 2) sec = "0" + sec;
-    if (h) return h + ":" + (m < 10 ? "0" + m : m) + ":" + sec;
-    return m + ":" + sec;
+  /* minutes, seconds and milliseconds -> seconds */
+  function joinTime(minutes, seconds, milliseconds) {
+    return (minutes || 0) * 60 + (seconds || 0) + (milliseconds || 0) / 1000;
   }
 
   function plural(n, one, many) { return n + " " + (n === 1 ? one : many); }
 
+  function listWords(parts) {
+    if (!parts.length) return "";
+    if (parts.length === 1) return parts[0];
+    if (parts.length === 2) return parts[0] + " and " + parts[1];
+    return parts.slice(0, -1).join(", ") + " and " + parts[parts.length - 1];
+  }
+
+  /* "1 minute, 12 seconds and 500 milliseconds", "2 minutes", "45 seconds" */
+  function spoken(totalSeconds) {
+    var t = splitTime(totalSeconds);
+    var parts = [];
+    if (t.minutes) parts.push(plural(t.minutes, "minute", "minutes"));
+    if (t.seconds) parts.push(plural(t.seconds, "second", "seconds"));
+    if (t.milliseconds) parts.push(plural(t.milliseconds, "millisecond", "milliseconds"));
+    if (!parts.length) return "0 seconds";
+    return listWords(parts);
+  }
+
+  /* For lengths that come from the file itself rather than from what the person
+     typed: short pieces keep their milliseconds, long ones are rounded to the
+     nearest second, because a file's length is never exact anyway. */
+  function spokenLength(totalSeconds) {
+    var v = totalSeconds || 0;
+    return v < 10 ? spoken(v) : spoken(Math.round(v));
+  }
+
+  /* "1:12.500" for the visible screen */
+  function clock(totalSeconds) {
+    var t = splitTime(totalSeconds);
+    var sec = String(t.seconds);
+    if (sec.length < 2) sec = "0" + sec;
+    var ms = String(t.milliseconds);
+    while (ms.length < 3) ms = "0" + ms;
+    var head = t.minutes + ":" + sec + "." + ms;
+    return head;
+  }
+
   /* Check one part before it is added. Returns an error sentence or "". */
   function checkSegment(start, end, duration, existing) {
-    if (!isFinite(start) || !isFinite(end)) return "Please type a start and an end time in seconds.";
-    if (start < 0) return "The start cannot be before zero seconds.";
+    if (!isFinite(start) || !isFinite(end)) return "Please fill in the minutes, seconds and milliseconds.";
+    if (start < 0) return "The start cannot be before zero.";
     if (duration && start >= duration) return "The start is at or after the end of the video (" + spoken(duration) + ").";
     if (end <= start) return "The end must be later than the start.";
     if (duration && end > duration + 0.001) return "The end is later than the end of the video (" + spoken(duration) + ").";
@@ -60,7 +87,7 @@
     return segments.reduce(function (a, s) { return a + (s.end - s.start); }, 0);
   }
 
-  /* The pieces of the video that end up in the result.
+  /* The pieces of the video that end up in a joined result.
      mode "remove": everything except the marked parts.
      mode "keep":   only the marked parts, joined in order. */
   function keepIntervals(segments, duration, mode) {
@@ -68,7 +95,7 @@
       return { start: Math.max(0, s.start), end: Math.min(duration, s.end) };
     });
     var out = [];
-    if (mode === "keep") {
+    if (mode === "keep" || mode === "separate") {
       out = sorted;
     } else {
       var cursor = 0;
@@ -87,8 +114,7 @@
     if (!segments.length) return { error: "Mark at least one part first." };
     if (!duration || !isFinite(duration)) return { error: "The length of the video is not known yet." };
     for (var i = 0; i < segments.length; i++) {
-      var err = checkSegment(segments[i].start, segments[i].end, duration,
-        segments.slice(0, i));
+      var err = checkSegment(segments[i].start, segments[i].end, duration, segments.slice(0, i));
       if (err) return { error: "Part " + (i + 1) + ": " + err };
     }
     var intervals = keepIntervals(segments, duration, mode);
@@ -99,15 +125,44 @@
     }
     var kept = totalLength(intervals);
     var marked = totalLength(segments);
-    var text = mode === "remove"
-      ? "Removing " + plural(segments.length, "part", "parts") + ", " + spoken(marked) +
-        " in total. The new video will be " + spoken(kept) + " long."
-      : "Keeping " + plural(segments.length, "part", "parts") + ", " + spoken(kept) +
-        " in total. The new video will be " + spoken(kept) + " long.";
-    return { intervals: intervals, keptLength: kept, markedLength: marked, text: text };
+    var text;
+    if (mode === "remove") {
+      text = "Removing " + plural(segments.length, "part", "parts") + ", " + spoken(marked) +
+        " in total. The new video will be " + spokenLength(kept) + " long.";
+    } else if (mode === "separate") {
+      text = "Saving " + plural(segments.length, "part", "parts") + " as " +
+        plural(segments.length, "separate video", "separate videos") + ", " +
+        spoken(kept) + " in total.";
+    } else {
+      text = "Keeping " + plural(segments.length, "part", "parts") + ", " + spoken(kept) +
+        " in total. The new video will be " + spokenLength(kept) + " long.";
+    }
+    return {
+      intervals: intervals,
+      keptLength: kept,
+      markedLength: marked,
+      mode: mode,
+      separate: mode === "separate",
+      text: text
+    };
   }
 
-  /* Build the ffmpeg argument list for one pass over the file. */
+  function encodeArgs(hasVideo, hasAudio, small) {
+    var args = [];
+    if (hasVideo) {
+      args.push("-c:v", "libx264", "-preset", "ultrafast", "-crf", small ? "26" : "23",
+        "-pix_fmt", "yuv420p");
+      if (small) args.push("-vf", "scale=-2:min(720\\,ih)");
+    } else {
+      args.push("-vn");
+    }
+    if (hasAudio) args.push("-c:a", "aac", "-b:a", "128k");
+    else args.push("-an");
+    args.push("-movflags", "+faststart", "-max_muxing_queue_size", "1024");
+    return args;
+  }
+
+  /* One pass over the file, joining the kept intervals. */
   function ffmpegArgs(opts) {
     var intervals = opts.intervals;
     var hasVideo = opts.hasVideo !== false;
@@ -151,16 +206,20 @@
 
     var args = ["-hide_banner", "-nostdin", "-i", input, "-filter_complex", graph.join(";")];
     maps.forEach(function (m) { args.push("-map", m); });
-    if (hasVideo) {
-      args.push("-c:v", "libx264", "-preset", "ultrafast", "-crf", small ? "26" : "23",
-        "-pix_fmt", "yuv420p");
-    } else {
-      args.push("-vn");
-    }
-    if (hasAudio) args.push("-c:a", "aac", "-b:a", "128k");
-    else args.push("-an");
-    args.push("-movflags", "+faststart", "-max_muxing_queue_size", "1024", output);
-    return args;
+    return args.concat(encodeArgs(hasVideo, hasAudio, small)).concat([output]);
+  }
+
+  /* One part on its own: seek to it and re-encode, so the edges are exact. */
+  function partArgs(opts) {
+    var hasVideo = opts.hasVideo !== false;
+    var hasAudio = opts.hasAudio !== false;
+    var small = opts.quality === "small";
+    /* every argument must be a string: the engine rejects bare numbers */
+    var args = ["-hide_banner", "-nostdin",
+      "-ss", String(round3(opts.start)), "-i", opts.input || "input.mp4",
+      "-t", String(round3(opts.end - opts.start))];
+    return args.concat(encodeArgs(hasVideo, hasAudio, small))
+      .concat([opts.output || "part.mp4"]);
   }
 
   /* Read duration and streams out of ffmpeg's own report on the file. */
@@ -178,7 +237,10 @@
   return {
     MIN_PART: MIN_PART,
     round3: round3,
+    splitTime: splitTime,
+    joinTime: joinTime,
     spoken: spoken,
+    spokenLength: spokenLength,
     clock: clock,
     plural: plural,
     checkSegment: checkSegment,
@@ -187,6 +249,7 @@
     keepIntervals: keepIntervals,
     plan: plan,
     ffmpegArgs: ffmpegArgs,
+    partArgs: partArgs,
     parseProbe: parseProbe
   };
 });

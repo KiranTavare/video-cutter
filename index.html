@@ -4,7 +4,7 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>Video Cutter</title>
-<meta name="description" content="Cut parts out of a video by typing times. Made for screen reader users.">
+<meta name="description" content="Cut parts out of a video by typing start and end times. Made for screen reader users.">
 <link rel="manifest" href="manifest.json">
 <link rel="icon" href="icon-192.png">
 <meta name="theme-color" content="#10316b">
@@ -33,7 +33,7 @@
   .hint { color: #4a5568; font-size: .95rem; }
   label { display: block; margin: .5rem 0 .2rem; font-weight: 600; }
   input[type="number"] {
-    font-size: 1.1rem; padding: .5rem; width: 8rem;
+    font-size: 1.1rem; padding: .5rem; width: 5.6rem;
     border: 2px solid #5b6b86; border-radius: .35rem;
   }
   input[type="file"] { font-size: 1rem; padding: .55rem 0; }
@@ -53,10 +53,12 @@
   button.primary:hover { background: #1a4a9c; }
   .row { display: flex; flex-wrap: wrap; gap: .6rem .9rem; align-items: flex-end; }
   .row > div { flex: 0 1 auto; min-width: 0; max-width: 100%; }
-  .btns { display: flex; flex-wrap: wrap; gap: .4rem; }
+  .btns { display: flex; flex-wrap: wrap; gap: .4rem; margin-top: .4rem; }
   .btns button { margin: 0; }
+  fieldset { border: 1px solid #cfd6e4; border-radius: .5rem; padding: .6rem .8rem; margin: .8rem 0; }
+  legend { font-weight: 700; padding: 0 .3rem; }
   ol#segment-list { padding-left: 0; list-style: none; }
-  ol#segment-list li { margin: .8rem 0; }
+  ol#segment-list li { margin: .8rem 0; border-top: 1px solid #cfd6e4; padding-top: .6rem; }
   .seg-summary { font-weight: 600; margin: .2rem 0; }
   #status, #progress {
     border: 2px solid #10316b; border-radius: .4rem; padding: .6rem .8rem;
@@ -65,9 +67,8 @@
   @media (prefers-color-scheme: dark) {
     #status, #progress { background: #0b0f16; color: #f2f4f8; }
   }
-  progress { width: 100%; height: 1.4rem; }
   a.download {
-    display: inline-block; font-size: 1.15rem; font-weight: 700; padding: .7rem .9rem;
+    display: inline-block; font-size: 1.1rem; font-weight: 700; padding: .7rem .9rem;
     border: 3px solid #10316b; border-radius: .4rem; background: #e8eefb; color: #10131a;
   }
   @media (prefers-color-scheme: dark) {
@@ -93,7 +94,6 @@
 <h1>Video Cutter</h1>
 <p>Cut parts out of a video by typing their start and end times. You can mark two, three or more parts and cut them all out in one go. Everything happens on your own device; your video is never uploaded anywhere.</p>
 
-<!-- The spoken status of the app. Screen readers read these out as they change. -->
 <p id="status" role="status" aria-live="assertive" aria-atomic="true">Ready. Start by opening a video.</p>
 <p id="progress" role="status" aria-live="polite" aria-atomic="true" hidden></p>
 
@@ -109,48 +109,64 @@
   <h2 id="h-listen">2. Listen to find the parts</h2>
   <p id="listen-hint">Open a video first. Then you can play it here and note the times you want to cut.</p>
   <div id="listen-body" hidden>
-  <p class="hint">Play the video and note the times you want to cut. The times you type in the next step are in seconds.</p>
-  <video id="player" controls playsinline preload="metadata" aria-label="Video preview"></video>
-  <div class="btns">
-    <button type="button" id="btn-play">Play</button>
-    <button type="button" id="btn-pause">Pause</button>
-    <button type="button" id="btn-back">Back 10 seconds</button>
-    <button type="button" id="btn-forward">Forward 10 seconds</button>
-    <button type="button" id="btn-where">Where am I?</button>
-  </div>
+    <p class="hint">Play the video and note the times you want to cut. While it plays, Alt+Shift+[ marks the start and Alt+Shift+] marks the end.</p>
+    <video id="player" controls playsinline preload="metadata" aria-label="Video preview"></video>
+    <div class="btns">
+      <button type="button" id="btn-play">Play</button>
+      <button type="button" id="btn-pause">Pause</button>
+      <button type="button" id="btn-restart">Play from the very beginning</button>
+      <button type="button" id="btn-back">Back 10 seconds</button>
+      <button type="button" id="btn-forward">Forward 10 seconds</button>
+      <button type="button" id="btn-where">Where am I?</button>
+    </div>
   </div>
 </section>
 
 <section class="card" aria-labelledby="h-mark">
   <h2 id="h-mark">3. Mark a part</h2>
-  <p class="hint">Type a time in seconds, or use the buttons to step. 1 minute 12 seconds is 72 seconds.</p>
-  <fieldset style="border:0;padding:0;margin:0">
-    <legend class="sr-only">The part to mark</legend>
+  <p class="hint">Fill in the minutes, seconds and milliseconds. Each box can be typed in; on a computer the up and down arrow keys step it. While the video plays, Alt+Shift+[ marks the start and Alt+Shift+] marks the end.</p>
+  <fieldset>
+    <legend>Start of the part</legend>
     <div class="row">
-      <div>
-        <label for="start">Start of the part, in seconds</label>
-        <input type="number" id="start" inputmode="numeric" min="0" step="1" value="0">
-      </div>
-      <div class="btns">
-        <button type="button" id="btn-start-minus">Start: one second earlier</button>
-        <button type="button" id="btn-start-plus">Start: one second later</button>
-        <button type="button" id="btn-start-here">Start from where the video is playing</button>
-      </div>
+      <div><label for="start-min">Start: minutes</label>
+        <input type="number" id="start-min" inputmode="numeric" min="0" step="1" value="0"></div>
+      <div><label for="start-sec">Start: seconds</label>
+        <input type="number" id="start-sec" inputmode="numeric" min="0" max="59" step="1" value="0"></div>
+      <div><label for="start-ms">Start: milliseconds</label>
+        <input type="number" id="start-ms" inputmode="numeric" min="0" max="999" step="10" value="0"></div>
     </div>
-    <div class="row">
-      <div>
-        <label for="end">End of the part, in seconds</label>
-        <input type="number" id="end" inputmode="numeric" min="0" step="1" value="0">
-      </div>
-      <div class="btns">
-        <button type="button" id="btn-end-minus">End: one second earlier</button>
-        <button type="button" id="btn-end-plus">End: one second later</button>
-        <button type="button" id="btn-end-here">End from where the video is playing</button>
-      </div>
+    <div class="btns">
+      <button type="button" id="btn-start-minus1">Start: one second earlier</button>
+      <button type="button" id="btn-start-plus1">Start: one second later</button>
+      <button type="button" id="btn-start-minus01">Start: a tenth of a second earlier</button>
+      <button type="button" id="btn-start-plus01">Start: a tenth of a second later</button>
+      <button type="button" id="btn-start-here">Start from where the video is playing</button>
     </div>
+    <p id="start-echo" class="hint">Start: 0 seconds.</p>
   </fieldset>
-  <p id="mark-echo" class="hint" aria-live="off"></p>
-  <button type="button" class="primary" id="btn-add">Add this part</button>
+  <fieldset>
+    <legend>End of the part</legend>
+    <div class="row">
+      <div><label for="end-min">End: minutes</label>
+        <input type="number" id="end-min" inputmode="numeric" min="0" step="1" value="0"></div>
+      <div><label for="end-sec">End: seconds</label>
+        <input type="number" id="end-sec" inputmode="numeric" min="0" max="59" step="1" value="0"></div>
+      <div><label for="end-ms">End: milliseconds</label>
+        <input type="number" id="end-ms" inputmode="numeric" min="0" max="999" step="10" value="0"></div>
+    </div>
+    <div class="btns">
+      <button type="button" id="btn-end-minus1">End: one second earlier</button>
+      <button type="button" id="btn-end-plus1">End: one second later</button>
+      <button type="button" id="btn-end-minus01">End: a tenth of a second earlier</button>
+      <button type="button" id="btn-end-plus01">End: a tenth of a second later</button>
+      <button type="button" id="btn-end-here">End from where the video is playing</button>
+    </div>
+    <p id="end-echo" class="hint">End: 0 seconds.</p>
+  </fieldset>
+  <div class="btns">
+    <button type="button" class="primary" id="btn-add">Add this part</button>
+    <button type="button" id="btn-preview-part">Play the part you are marking</button>
+  </div>
 </section>
 
 <section class="card" aria-labelledby="h-parts">
@@ -162,15 +178,19 @@
 
 <section class="card" aria-labelledby="h-what">
   <h2 id="h-what">5. What to do with the marked parts</h2>
-  <fieldset style="border:0;padding:0;margin:0">
-    <legend class="sr-only">What to do with the marked parts</legend>
+  <fieldset>
+    <legend>What to do with the marked parts</legend>
     <div>
       <input type="radio" id="mode-remove" name="mode" value="remove" checked>
-      <label for="mode-remove" style="display:inline;font-weight:600">Remove the marked parts and keep everything else</label>
+      <label for="mode-remove" style="display:inline;font-weight:600">Remove the marked parts and keep everything else, as one video</label>
     </div>
     <div>
       <input type="radio" id="mode-keep" name="mode" value="keep">
-      <label for="mode-keep" style="display:inline;font-weight:600">Keep only the marked parts, joined together</label>
+      <label for="mode-keep" style="display:inline;font-weight:600">Keep only the marked parts, joined into one video</label>
+    </div>
+    <div>
+      <input type="radio" id="mode-separate" name="mode" value="separate">
+      <label for="mode-separate" style="display:inline;font-weight:600">Keep only the marked parts, each part as its own video</label>
     </div>
   </fieldset>
   <label for="quality" style="margin-top:.8rem">Size of the result</label>
@@ -189,8 +209,8 @@
 <section class="card" aria-labelledby="h-result" id="result" hidden>
   <h2 id="h-result">6. Your cut video</h2>
   <p id="result-summary"></p>
-  <p><a class="download" id="download" href="#" download="cut-video.mp4">Download the cut video</a></p>
-  <p class="hint">On a phone, the download is saved in your Downloads folder.</p>
+  <div id="results"></div>
+  <p class="hint">On a phone, a download is saved in your Downloads folder.</p>
   <video id="result-player" controls playsinline aria-label="The cut video, to check by ear"></video>
 </section>
 
@@ -201,10 +221,14 @@
     <tr><th>Key</th><th>What it does</th></tr>
     <tr><td><kbd>Alt</kbd> + <kbd>Shift</kbd> + <kbd>O</kbd></td><td>Open a video file</td></tr>
     <tr><td><kbd>Alt</kbd> + <kbd>Shift</kbd> + <kbd>P</kbd></td><td>Play or pause</td></tr>
+    <tr><td><kbd>Alt</kbd> + <kbd>Shift</kbd> + <kbd>B</kbd></td><td>Play from the very beginning</td></tr>
+    <tr><td><kbd>Alt</kbd> + <kbd>Shift</kbd> + <kbd>[</kbd></td><td>Mark the start at the place the video is playing</td></tr>
+    <tr><td><kbd>Alt</kbd> + <kbd>Shift</kbd> + <kbd>]</kbd></td><td>Mark the end at the place the video is playing</td></tr>
     <tr><td><kbd>Alt</kbd> + <kbd>Shift</kbd> + <kbd>W</kbd></td><td>Where am I? Says the playing position</td></tr>
-    <tr><td><kbd>Alt</kbd> + <kbd>Shift</kbd> + <kbd>S</kbd></td><td>Go to the start field</td></tr>
-    <tr><td><kbd>Alt</kbd> + <kbd>Shift</kbd> + <kbd>E</kbd></td><td>Go to the end field</td></tr>
+    <tr><td><kbd>Alt</kbd> + <kbd>Shift</kbd> + <kbd>S</kbd></td><td>Go to the start minutes box</td></tr>
+    <tr><td><kbd>Alt</kbd> + <kbd>Shift</kbd> + <kbd>E</kbd></td><td>Go to the end minutes box</td></tr>
     <tr><td><kbd>Alt</kbd> + <kbd>Shift</kbd> + <kbd>A</kbd></td><td>Add the part</td></tr>
+    <tr><td><kbd>Alt</kbd> + <kbd>Shift</kbd> + <kbd>V</kbd></td><td>Play the part you are marking</td></tr>
     <tr><td><kbd>Alt</kbd> + <kbd>Shift</kbd> + <kbd>L</kbd></td><td>Go to the list of marked parts</td></tr>
     <tr><td><kbd>Alt</kbd> + <kbd>Shift</kbd> + <kbd>X</kbd></td><td>Cut the video</td></tr>
     <tr><td><kbd>Alt</kbd> + <kbd>Shift</kbd> + <kbd>D</kbd></td><td>Go to the download link</td></tr>
