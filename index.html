@@ -1,0 +1,213 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Video Cutter</title>
+<meta name="description" content="Cut parts out of a video by typing times. Made for screen reader users.">
+<link rel="manifest" href="manifest.json">
+<meta name="theme-color" content="#10316b">
+<style>
+  :root { color-scheme: light dark; }
+  html { font-size: 112%; }
+  body {
+    margin: 0 auto; max-width: 46rem; padding: 1rem 1rem 4rem;
+    font-family: system-ui, -apple-system, "Segoe UI", Roboto, sans-serif;
+    line-height: 1.55; background: #fff; color: #10131a;
+  }
+  @media (prefers-color-scheme: dark) {
+    body { background: #10131a; color: #f2f4f8; }
+    .card { background: #1b2130; border-color: #2e3a52; }
+    input, button, select { background: #10131a; color: #f2f4f8; }
+    button { border-color: #6f8dc0 !important; }
+    .hint { color: #b9c3d6; }
+  }
+  h1 { font-size: 1.6rem; margin: .4rem 0 .2rem; }
+  h2 { font-size: 1.2rem; margin: 0 0 .6rem; }
+  p { margin: .5rem 0; }
+  .card {
+    border: 1px solid #cfd6e4; border-radius: .6rem; background: #f7f9fc;
+    padding: .9rem 1rem; margin: 1rem 0;
+  }
+  .hint { color: #4a5568; font-size: .95rem; }
+  label { display: block; margin: .5rem 0 .2rem; font-weight: 600; }
+  input[type="number"] {
+    font-size: 1.1rem; padding: .5rem; width: 8rem;
+    border: 2px solid #5b6b86; border-radius: .35rem;
+  }
+  input[type="file"] { font-size: 1rem; padding: .4rem 0; }
+  button {
+    font-size: 1rem; padding: .55rem .9rem; margin: .25rem .4rem .25rem 0;
+    border: 2px solid #10316b; border-radius: .4rem; background: #e8eefb;
+    color: #10131a; font-weight: 600; cursor: pointer;
+  }
+  button:hover { background: #d6e2fa; }
+  button:focus-visible, input:focus-visible, a:focus-visible,
+  video:focus-visible, summary:focus-visible {
+    outline: 4px solid #b34700; outline-offset: 2px;
+  }
+  button[disabled] { opacity: .55; cursor: not-allowed; }
+  button.primary { background: #10316b; color: #fff; border-color: #10316b; }
+  button.primary:hover { background: #1a4a9c; }
+  .row { display: flex; flex-wrap: wrap; gap: .6rem .9rem; align-items: flex-end; }
+  .row > div { flex: 0 1 auto; min-width: 0; max-width: 100%; }
+  .btns { display: flex; flex-wrap: wrap; gap: .4rem; }
+  .btns button { margin: 0; }
+  ol#segment-list { padding-left: 0; list-style: none; }
+  ol#segment-list li { margin: .8rem 0; }
+  .seg-summary { font-weight: 600; margin: .2rem 0; }
+  #status, #progress {
+    border: 2px solid #10316b; border-radius: .4rem; padding: .6rem .8rem;
+    background: #fff; color: #10131a; min-height: 1.5em; font-weight: 600;
+  }
+  @media (prefers-color-scheme: dark) {
+    #status, #progress { background: #0b0f16; color: #f2f4f8; }
+  }
+  progress { width: 100%; height: 1.4rem; }
+  a.download {
+    display: inline-block; font-size: 1.15rem; font-weight: 700; padding: .7rem .9rem;
+    border: 3px solid #10316b; border-radius: .4rem; background: #e8eefb; color: #10131a;
+  }
+  @media (prefers-color-scheme: dark) {
+    a.download { background: #1b2130; color: #fff; border-color: #6f8dc0; }
+  }
+  video { max-width: 100%; border-radius: .4rem; background: #000; }
+  kbd {
+    font-family: ui-monospace, monospace; font-size: .95em; padding: .1rem .35rem;
+    border: 1px solid #5b6b86; border-radius: .25rem; background: #eef1f7; color: #10131a;
+  }
+  details { margin: 1rem 0; }
+  summary { font-weight: 700; cursor: pointer; }
+  table { border-collapse: collapse; width: 100%; }
+  th, td { text-align: left; padding: .3rem .5rem; border-bottom: 1px solid #cfd6e4; vertical-align: top; }
+  .sr-only {
+    position: absolute; width: 1px; height: 1px; padding: 0; margin: -1px;
+    overflow: hidden; clip: rect(0 0 0 0); white-space: nowrap; border: 0;
+  }
+  [hidden] { display: none !important; }
+</style>
+</head>
+<body>
+<h1>Video Cutter</h1>
+<p>Cut parts out of a video by typing their start and end times. You can mark two, three or more parts and cut them all out in one go. Everything happens on your own device; your video is never uploaded anywhere.</p>
+
+<!-- The spoken status of the app. Screen readers read these out as they change. -->
+<p id="status" role="status" aria-live="assertive" aria-atomic="true">Ready. Start by opening a video.</p>
+<p id="progress" role="status" aria-live="polite" aria-atomic="true" hidden></p>
+
+<section class="card" aria-labelledby="h-open">
+  <h2 id="h-open">1. Open your video</h2>
+  <label for="file">Choose a video file from this device</label>
+  <input type="file" id="file" accept="video/*,audio/*">
+  <p class="hint">On a phone this opens your files or gallery. On a computer it opens a file window.</p>
+  <p id="video-info">No video open yet.</p>
+</section>
+
+<section class="card" aria-labelledby="h-listen" id="listen-section" hidden>
+  <h2 id="h-listen">2. Listen to find the parts</h2>
+  <p class="hint">Play the video and note the times you want to cut. The times you type in the next step are in seconds.</p>
+  <video id="player" controls playsinline preload="metadata" aria-label="Video preview"></video>
+  <div class="btns">
+    <button type="button" id="btn-play">Play</button>
+    <button type="button" id="btn-pause">Pause</button>
+    <button type="button" id="btn-back">Back 10 seconds</button>
+    <button type="button" id="btn-forward">Forward 10 seconds</button>
+    <button type="button" id="btn-where">Where am I?</button>
+  </div>
+</section>
+
+<section class="card" aria-labelledby="h-mark">
+  <h2 id="h-mark">3. Mark a part</h2>
+  <p class="hint">Type a time in seconds, or use the buttons to step. 1 minute 12 seconds is 72 seconds.</p>
+  <fieldset style="border:0;padding:0;margin:0">
+    <legend class="sr-only">The part to mark</legend>
+    <div class="row">
+      <div>
+        <label for="start">Start of the part, in seconds</label>
+        <input type="number" id="start" inputmode="numeric" min="0" step="1" value="0">
+      </div>
+      <div class="btns">
+        <button type="button" id="btn-start-minus">Start: one second earlier</button>
+        <button type="button" id="btn-start-plus">Start: one second later</button>
+        <button type="button" id="btn-start-here">Start from where the video is playing</button>
+      </div>
+    </div>
+    <div class="row">
+      <div>
+        <label for="end">End of the part, in seconds</label>
+        <input type="number" id="end" inputmode="numeric" min="0" step="1" value="0">
+      </div>
+      <div class="btns">
+        <button type="button" id="btn-end-minus">End: one second earlier</button>
+        <button type="button" id="btn-end-plus">End: one second later</button>
+        <button type="button" id="btn-end-here">End from where the video is playing</button>
+      </div>
+    </div>
+  </fieldset>
+  <p id="mark-echo" class="hint" aria-live="off"></p>
+  <button type="button" class="primary" id="btn-add">Add this part</button>
+</section>
+
+<section class="card" aria-labelledby="h-parts">
+  <h2 id="h-parts">4. The parts you marked</h2>
+  <p id="segments-empty">No parts marked yet.</p>
+  <ol id="segment-list" aria-label="The parts you marked"></ol>
+  <p id="plan" class="hint"></p>
+</section>
+
+<section class="card" aria-labelledby="h-what">
+  <h2 id="h-what">5. What to do with the marked parts</h2>
+  <fieldset style="border:0;padding:0;margin:0">
+    <legend class="sr-only">What to do with the marked parts</legend>
+    <div>
+      <input type="radio" id="mode-remove" name="mode" value="remove" checked>
+      <label for="mode-remove" style="display:inline;font-weight:600">Remove the marked parts and keep everything else</label>
+    </div>
+    <div>
+      <input type="radio" id="mode-keep" name="mode" value="keep">
+      <label for="mode-keep" style="display:inline;font-weight:600">Keep only the marked parts, joined together</label>
+    </div>
+  </fieldset>
+  <label for="quality" style="margin-top:.8rem">Size of the result</label>
+  <select id="quality" style="font-size:1rem;padding:.45rem;border:2px solid #5b6b86;border-radius:.35rem">
+    <option value="same" selected>Same picture size as the original (slower)</option>
+    <option value="small">Smaller file, 720 pixels high (faster)</option>
+  </select>
+  <div class="btns" style="margin-top:.8rem">
+    <button type="button" class="primary" id="btn-cut">Cut the video</button>
+    <button type="button" id="btn-cancel" hidden>Stop cutting</button>
+    <button type="button" id="btn-reset">Start again with a new video</button>
+  </div>
+  <p id="progress-text" class="hint"></p>
+</section>
+
+<section class="card" aria-labelledby="h-result" id="result" hidden>
+  <h2 id="h-result">6. Your cut video</h2>
+  <p id="result-summary"></p>
+  <p><a class="download" id="download" href="#" download="cut-video.mp4">Download the cut video</a></p>
+  <p class="hint">On a phone, the download is saved in your Downloads folder.</p>
+  <video id="result-player" controls playsinline aria-label="The cut video, to check by ear"></video>
+</section>
+
+<details>
+  <summary>Keyboard shortcuts</summary>
+  <p>Every control also works with Tab and Enter. These keys jump straight to an action. On a phone with a screen reader, use the normal touch gestures instead.</p>
+  <table>
+    <tr><th>Key</th><th>What it does</th></tr>
+    <tr><td><kbd>Alt</kbd> + <kbd>Shift</kbd> + <kbd>O</kbd></td><td>Open a video file</td></tr>
+    <tr><td><kbd>Alt</kbd> + <kbd>Shift</kbd> + <kbd>P</kbd></td><td>Play or pause</td></tr>
+    <tr><td><kbd>Alt</kbd> + <kbd>Shift</kbd> + <kbd>W</kbd></td><td>Where am I? Says the playing position</td></tr>
+    <tr><td><kbd>Alt</kbd> + <kbd>Shift</kbd> + <kbd>S</kbd></td><td>Go to the start field</td></tr>
+    <tr><td><kbd>Alt</kbd> + <kbd>Shift</kbd> + <kbd>E</kbd></td><td>Go to the end field</td></tr>
+    <tr><td><kbd>Alt</kbd> + <kbd>Shift</kbd> + <kbd>A</kbd></td><td>Add the part</td></tr>
+    <tr><td><kbd>Alt</kbd> + <kbd>Shift</kbd> + <kbd>L</kbd></td><td>Go to the list of marked parts</td></tr>
+    <tr><td><kbd>Alt</kbd> + <kbd>Shift</kbd> + <kbd>X</kbd></td><td>Cut the video</td></tr>
+    <tr><td><kbd>Alt</kbd> + <kbd>Shift</kbd> + <kbd>D</kbd></td><td>Go to the download link</td></tr>
+  </table>
+</details>
+
+<script src="ffmpeg.js"></script>
+<script src="cutter-core.js"></script>
+<script src="app.js"></script>
+</body>
+</html>

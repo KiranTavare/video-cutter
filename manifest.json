@@ -1,0 +1,15 @@
+{
+  "name": "Video Cutter",
+  "short_name": "Video Cutter",
+  "start_url": "./",
+  "scope": "./",
+  "display": "standalone",
+  "background_color": "#ffffff",
+  "theme_color": "#10316b",
+  "description": "Cut parts out of a video by typing start and end times. Made for screen reader users.",
+  "icons": [
+    { "src": "icon-192.png", "sizes": "192x192", "type": "image/png" },
+    { "src": "icon-512.png", "sizes": "512x512", "type": "image/png" },
+    { "src": "icon-512.png", "sizes": "512x512", "type": "image/png", "purpose": "maskable" }
+  ]
+}
