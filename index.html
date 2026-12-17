@@ -6,6 +6,7 @@
 <title>Video Cutter</title>
 <meta name="description" content="Cut parts out of a video by typing times. Made for screen reader users.">
 <link rel="manifest" href="manifest.json">
+<link rel="icon" href="icon-192.png">
 <meta name="theme-color" content="#10316b">
 <style>
   :root { color-scheme: light dark; }
@@ -104,8 +105,10 @@
   <p id="video-info">No video open yet.</p>
 </section>
 
-<section class="card" aria-labelledby="h-listen" id="listen-section" hidden>
+<section class="card" aria-labelledby="h-listen" id="listen-section">
   <h2 id="h-listen">2. Listen to find the parts</h2>
+  <p id="listen-hint">Open a video first. Then you can play it here and note the times you want to cut.</p>
+  <div id="listen-body" hidden>
   <p class="hint">Play the video and note the times you want to cut. The times you type in the next step are in seconds.</p>
   <video id="player" controls playsinline preload="metadata" aria-label="Video preview"></video>
   <div class="btns">
@@ -114,6 +117,7 @@
     <button type="button" id="btn-back">Back 10 seconds</button>
     <button type="button" id="btn-forward">Forward 10 seconds</button>
     <button type="button" id="btn-where">Where am I?</button>
+  </div>
   </div>
 </section>
 
