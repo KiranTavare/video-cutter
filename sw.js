@@ -1,4 +1,4 @@
-const CACHE = "video-cutter-v2";
+const CACHE = "video-cutter-v3";
 const SHELL = ["./", "./index.html", "./app.js", "./cutter-core.js", "./ffmpeg.js",
   "./814.ffmpeg.js", "./manifest.json", "./icon-192.png", "./icon-512.png"];
 
@@ -20,14 +20,19 @@ self.addEventListener("activate", (e) => {
    the engine files come from the cache first, because they are large and never change. */
 self.addEventListener("fetch", (e) => {
   if (e.request.method !== "GET") return;
+  let sameOrigin = false;
+  try { sameOrigin = new URL(e.request.url).origin === self.location.origin; } catch (err) {}
   const nav = e.request.mode === "navigate";
-  if (nav) {
+  /* the app's own files are small: always take a fresh copy when online,
+     so an updated app is never stuck behind the cache. */
+  if (nav || sameOrigin) {
     e.respondWith(
       fetch(e.request).then((resp) => {
         const copy = resp.clone();
-        caches.open(CACHE).then((c) => c.put("./index.html", copy));
+        caches.open(CACHE).then((c) => c.put(e.request, copy));
         return resp;
-      }).catch(() => caches.match("./index.html").then((hit) => hit || caches.match("./")))
+      }).catch(() => caches.match(e.request).then((hit) => hit ||
+        caches.match("./index.html") || caches.match("./")))
     );
     return;
   }
