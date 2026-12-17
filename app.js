@@ -65,7 +65,8 @@ function openFile(file) {
 
   var player = $("player");
   player.src = state.fileURL;
-  $("listen-section").hidden = false;
+  $("listen-hint").hidden = true;
+  $("listen-body").hidden = false;
   $("video-info").textContent = "Reading the length of " + file.name + "...";
   say("Opening " + file.name + ". Reading its length.");
 
@@ -561,7 +562,8 @@ $("btn-reset").addEventListener("click", function () {
   $("file").value = "";
   if (state.fileURL) { URL.revokeObjectURL(state.fileURL); state.fileURL = null; }
   $("player").removeAttribute("src");
-  $("listen-section").hidden = true;
+  $("listen-body").hidden = true;
+  $("listen-hint").hidden = false;
   $("video-info").textContent = "No video open yet.";
   renderSegments();
   $("plan").textContent = "";
