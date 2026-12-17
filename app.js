@@ -72,12 +72,30 @@ function echoBoundary(prefix) {
     Core.spoken(v) + ".";
 }
 
+/* Nothing may sit outside the video: a value past the end stops at the end,
+   a value below zero stops at zero, and both are said out loud. */
+function clampToVideo(value) {
+  var d = state.duration;
+  if (!d) return { value: Math.max(0, value), clamped: null };
+  if (value > d + 0.0005) return { value: d, clamped: "high" };
+  if (value < 0) return { value: 0, clamped: "low" };
+  return { value: value, clamped: null };
+}
+
+function clampMessage(which, clamped) {
+  if (clamped === "high") {
+    return "This video is " + Core.spokenLength(state.duration) + " long, so the " + which + " stops here.";
+  }
+  if (clamped === "low") return "The " + which + " cannot be before zero.";
+  return "";
+}
+
 /* Put a typed value back into whole minutes, seconds and milliseconds. */
 function normaliseBoundary(prefix) {
-  var v = readBoundary(prefix);
-  writeBoundary(prefix, v);
+  var c = clampToVideo(readBoundary(prefix));
+  writeBoundary(prefix, c.value);
   echoBoundary(prefix);
-  return v;
+  return c;
 }
 
 function announceBoundarySoon(prefix) {
@@ -92,25 +110,28 @@ function announceBoundarySoon(prefix) {
   ["-min", "-sec", "-ms"].forEach(function (suffix) {
     var el = $(prefix + suffix);
     el.addEventListener("change", function () {
-      normaliseBoundary(prefix);
+      var c = normaliseBoundary(prefix);
+      if (c.clamped) { say(clampMessage(prefix === "start" ? "start" : "end", c.clamped)); return; }
       announceBoundarySoon(prefix);
     });
   });
 });
 
 function stepBoundary(prefix, delta) {
-  var v = Math.max(0, readBoundary(prefix) + delta);
-  writeBoundary(prefix, v);
+  var which = prefix === "start" ? "start" : "end";
+  var c = clampToVideo(readBoundary(prefix) + delta);
+  writeBoundary(prefix, c.value);
   echoBoundary(prefix);
-  say((prefix === "start" ? "Start of the part: " : "End of the part: ") + Core.spoken(v) + ".");
+  if (c.clamped) { say(clampMessage(which, c.clamped)); return; }
+  say((which === "start" ? "Start of the part: " : "End of the part: ") + Core.spoken(c.value) + ".");
 }
 
 function boundaryFromPlayer(prefix, spokenAs) {
   if (!state.file) { say("Open a video first."); return; }
-  var at = $("player").currentTime;
-  writeBoundary(prefix, at);
+  var c = clampToVideo($("player").currentTime);
+  writeBoundary(prefix, c.value);
   echoBoundary(prefix);
-  say(spokenAs + " " + Core.spoken(at) + ".");
+  say(spokenAs + " " + Core.spoken(c.value) + ".");
 }
 
 $("btn-start-minus1").addEventListener("click", function () { stepBoundary("start", -1); });
@@ -182,6 +203,7 @@ function afterLength(file, duration) {
     $("video-info").textContent += " This is a very large file, so cutting may fail on a phone;" +
       " choose the smaller picture size if it does.";
   }
+  writeBoundary("start", 0);
   writeBoundary("end", state.duration);
   echoBoundary("start");
   echoBoundary("end");
@@ -300,10 +322,10 @@ function addSegment() {
   renderSegments();
   var n = state.segments.length;
   say("Part " + n + " added: from " + Core.spoken(s) + " to " + Core.spoken(e) + ", " +
-    Core.spoken(e - s) + " long. " + planText());
-  var nextStart = Math.min(e + 1, Math.floor(state.duration));
-  writeBoundary("start", nextStart);
-  writeBoundary("end", Math.min(nextStart + 30, Math.floor(state.duration)));
+    Core.spoken(e - s) + " long. " + planText() +
+    " The next part starts at zero and ends at the full length.");
+  writeBoundary("start", 0);
+  writeBoundary("end", state.duration);
   echoBoundary("start");
   echoBoundary("end");
 }
@@ -371,8 +393,15 @@ function renderSegments() {
     list.appendChild(li);
 
     function changed() {
-      var s = Core.joinTime(numOr0("seg-" + i + "-start-min"), numOr0("seg-" + i + "-start-sec"), numOr0("seg-" + i + "-start-ms"));
-      var e = Core.joinTime(numOr0("seg-" + i + "-end-min"), numOr0("seg-" + i + "-end-sec"), numOr0("seg-" + i + "-end-ms"));
+      var cs = clampToVideo(Core.joinTime(numOr0("seg-" + i + "-start-min"), numOr0("seg-" + i + "-start-sec"), numOr0("seg-" + i + "-start-ms")));
+      var ce = clampToVideo(Core.joinTime(numOr0("seg-" + i + "-end-min"), numOr0("seg-" + i + "-end-sec"), numOr0("seg-" + i + "-end-ms")));
+      var s = cs.value, e = ce.value;
+      if (cs.clamped || ce.clamped) {
+        writeBoundary("seg-" + i + "-start", s);
+        writeBoundary("seg-" + i + "-end", e);
+        var which = cs.clamped ? "start" : "end";
+        say("Part " + (i + 1) + ": " + clampMessage(which, cs.clamped || ce.clamped));
+      }
       var others = state.segments.filter(function (_, k) { return k !== i; });
       var err = Core.checkSegment(s, e, state.duration, others);
       if (err) { say("Part " + (i + 1) + ": " + err); return; }
