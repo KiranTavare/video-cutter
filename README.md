@@ -34,8 +34,16 @@ Everything happens on the device. The video is never uploaded anywhere.
 `@ffmpeg/core` 0.12.10 (single-threaded, so no special server headers are needed)
 is downloaded from jsDelivr the first time a video is cut (about 30 MB, then cached
 by the browser and by the service worker). The file is written into the wasm
-filesystem, cut with a `trim`/`atrim` + `concat` filter graph in one pass, and
-encoded to H.264 + AAC MP4 at the original picture size (or 720p in the smaller mode).
+filesystem, then encoded to H.264 + AAC MP4 at the original picture size (or 720p
+in the smaller mode).
+
+- One joined result: a `trim`/`atrim` + `concat` filter graph cuts every kept
+  stretch and joins it in one pass.
+- Separate files: one short encode per marked part, seeking to the part first
+  (`-ss` before the input), so each file starts and ends on the marked times.
+
+A cut lands on the nearest video frame (40 ms at 25 fps) and the sound lands on
+the nearest AAC frame (about 23 ms), which is as exact as a re-encode can be.
 
 Measured on a single Xeon core in headless Chrome: a 320x240 clip runs about 15x
 faster than real time, 720p about 3x, 1080p about 1x. A phone will be slower.
