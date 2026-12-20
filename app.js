@@ -390,6 +390,9 @@ $("btn-where").addEventListener("click", function () {
 /* Play one stretch of the video, so both of its edges can be checked by ear. */
 function stopPlayback() {
   preview.on = false;
+  preview.paused = false;
+  if (preview.timer) { window.clearInterval(preview.timer); preview.timer = null; }
+  paintPreviewButtons();
   $("player").pause();
   state.playStopAt = null;
   window.clearTimeout(state.stopTimer);
@@ -454,17 +457,10 @@ function togglePart(i) {
   playPart(i);
 }
 $("player").addEventListener("timeupdate", function () {
-  if (state.playStopAt != null && $("player").currentTime >= state.playStopAt - 0.03) {
-    var wasPreview = preview.on;
-    stopPlayback();
-    if (wasPreview) {
-      preview.on = true;
-      preview.index++;
-      previewStep();
-    } else {
-      say("End of the part.");
-    }
-  }
+  if (state.playStopAt == null || $("player").currentTime < state.playStopAt - 0.03) return;
+  if (preview.on) { previewCheck(); return; }
+  stopPlayback();
+  say("End of the part.");
 });
 
 /* ---------------- marking a part ---------------- */
@@ -716,7 +712,7 @@ function probe(ff, name) {
 $("btn-cut").addEventListener("click", doCut);
 
 var ALWAYS_ON = ["file", "btn-add", "btn-cut", "btn-reset", "quality",
-  "btn-preview-result", "btn-clear-parts",
+  "btn-preview-result", "btn-preview-back", "btn-preview-next", "btn-clear-parts",
   "btn-quick-mark",
   "btn-start-minus1", "btn-start-plus1", "btn-start-minus01", "btn-start-plus01",
   "btn-end-minus1", "btn-end-plus1", "btn-end-minus01", "btn-end-plus01",
@@ -925,7 +921,10 @@ function showSeparateResults(base, outputs) {
    The kept stretches are played one after another, so it sounds the way the saved
    video will. */
 
-var preview = { intervals: [], index: 0, on: false };
+/* The preview plays the finished video: the kept stretches, joined in order, with the parts he
+   cut out left out. It is the same player, so nothing has to be saved first. The button is a
+   toggle, and there is a part before and a part after to jump to. */
+var preview = { intervals: [], index: 0, on: false, paused: false, timer: null };
 
 function previewSteps(plan) {
   if (plan.separate) {
@@ -937,34 +936,104 @@ function previewSteps(plan) {
 function previewResult() {
   if (!state.file) { say("Open a video first."); return; }
   if (state.busy) return;
+  if (preview.on) { togglePreviewPlay(); return; }
   var p = Core.plan(state.segments, state.duration, state.mode);
   if (p.error) { say(p.error); return; }
   stopPlayback();
   preview.intervals = previewSteps(p);
-  preview.index = 0;
+  if (!preview.intervals.length) { say("Nothing would be left in the result."); return; }
   preview.on = true;
-  say("Playing the result before saving. " + p.text + (p.note ? " " + p.note : ""));
-  previewStep();
+  preview.paused = false;
+  say("Playing the finished video, part 1 of " + preview.intervals.length + ". " +
+    p.text + (p.note ? " " + p.note : ""));
+  previewStep(0, true);
+  startPreviewTimer();
+  paintPreviewButtons();
 }
 
-function previewStep() {
-  if (!preview.on) return;
+/* Every stretch starts at its own beginning, so the parts he cut out are never heard. */
+function previewStep(i, quiet) {
   var list = preview.intervals;
-  if (preview.index >= list.length) {
-    preview.on = false;
-    say("End of the result.");
-    return;
-  }
-  var iv = list[preview.index];
-  var p = $("player");
+  if (!preview.on || i < 0 || i >= list.length) { endPreview(); return; }
+  preview.index = i;
+  preview.paused = false;
+  var iv = list[i];
+  var pl = $("player");
   state.playStopAt = iv.end;
-  if (p.currentTime < iv.start - 0.25 || p.currentTime > iv.end) {
-    p.currentTime = iv.start;
+  pl.currentTime = iv.start;
+  pl.play();
+  if (!quiet) say("Part " + (i + 1) + " of " + list.length + ".");
+  paintPreviewButtons();
+}
+
+function togglePreviewPlay() {
+  if (!preview.on) return;
+  var pl = $("player");
+  if (preview.paused) {
+    preview.paused = false;
+    pl.play();
+    say("Playing again, part " + (preview.index + 1) + " of " + preview.intervals.length + ".");
+  } else {
+    preview.paused = true;
+    pl.pause();
+    say("Paused the finished video at " + Core.spoken(pl.currentTime) + ".");
   }
-  p.play();
+  paintPreviewButtons();
+}
+
+function previewBack() {
+  if (!preview.on) { say("Press the preview button first to play the finished video."); return; }
+  previewStep(Math.max(0, preview.index - 1));
+}
+function previewNext() {
+  if (!preview.on) { say("Press the preview button first to play the finished video."); return; }
+  previewStep(preview.index + 1);
+}
+
+function endPreview() {
+  preview.on = false;
+  preview.paused = false;
+  preview.intervals = [];
+  state.playStopAt = null;
+  stopPreviewTimer();
+  $("player").pause();
+  paintPreviewButtons();
+  say("End of the finished video.");
+}
+
+/* The end of a stretch is checked on a timer as well as on timeupdate: a phone can go a long
+   time between timeupdate events, and then a cut would be heard. */
+function startPreviewTimer() {
+  stopPreviewTimer();
+  preview.timer = window.setInterval(previewCheck, 100);
+}
+function stopPreviewTimer() {
+  window.clearInterval(preview.timer);
+  preview.timer = null;
+}
+function previewCheck() {
+  if (!preview.on || state.playStopAt == null) return;
+  var pl = $("player");
+  if (pl.paused || pl.currentTime < state.playStopAt - 0.06) return;
+  if (preview.index + 1 < preview.intervals.length) previewStep(preview.index + 1);
+  else endPreview();
+}
+
+function paintPreviewButtons() {
+  var btn = $("btn-preview-result");
+  if (btn) {
+    btn.textContent = preview.on && !preview.paused
+      ? "Pause the finished video" : "Preview the result before saving";
+  }
+  var back = $("btn-preview-back");
+  var next = $("btn-preview-next");
+  if (back) back.disabled = false;
+  if (next) next.disabled = false;
 }
 
 $("btn-preview-result").addEventListener("click", previewResult);
+$("btn-preview-back").addEventListener("click", previewBack);
+$("btn-preview-next").addEventListener("click", previewNext);
 
 /* Clear every marked part and start the marking again, with the video still open. */
 function clearParts() {
@@ -1072,6 +1141,8 @@ document.addEventListener("keydown", function (e) {
   }
   else if (k === "x") { doCut(); }
   else if (k === "r") { previewResult(); }
+  else if (k === ",") { previewBack(); }
+  else if (k === ".") { previewNext(); }
   else if (k === "c") { clearParts(); }
   else if (code === "Digit0" || code === "Numpad0") { clearMarks(); }
   else if (stepKey(code)) { $(stepKey(code)).click(); }

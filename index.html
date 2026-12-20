@@ -262,12 +262,14 @@
   </select>
   <div class="btns" style="margin-top:.8rem">
     <button type="button" class="primary big" id="btn-preview-result">Preview the result before saving</button>
+    <button type="button" id="btn-preview-back">Preview: back one part</button>
+    <button type="button" id="btn-preview-next">Preview: forward one part</button>
     <button type="button" class="primary" id="btn-cut">Cut the video</button>
     <button type="button" id="btn-cancel" hidden>Stop cutting</button>
     <button type="button" id="btn-clear-parts">Clear all the marked parts</button>
     <button type="button" id="btn-reset">Start again with a new video</button>
   </div>
-  <p class="hint">Preview plays the kept parts one after another, so it sounds the way the saved video will. Clear the marked parts empties the list and puts the times back, with the video still open. Clear the marks for this part puts the start back at the beginning and the end back at the end of the video, and leaves the parts you have already added alone.</p>
+  <p class="hint">Preview plays the kept parts one after another, so it sounds the way the saved video will: it plays the finished video, not the original, and it skips the parts you cut out. Clear the marked parts empties the list and puts the times back, with the video still open. Clear the marks for this part puts the start back at the beginning and the end back at the end of the video, and leaves the parts you have already added alone.</p>
   <p id="progress-text" class="hint"></p>
 </section>
 
@@ -305,7 +307,9 @@
     <tr><td><kbd>Alt</kbd> + <kbd>Shift</kbd> + <kbd>V</kbd></td><td>Play or pause the part you are marking</td></tr>
     <tr><td><kbd>Alt</kbd> + <kbd>Shift</kbd> + <kbd>0</kbd></td><td>Clear the marks for this part</td></tr>
     <tr><td><kbd>Alt</kbd> + <kbd>Shift</kbd> + <kbd>L</kbd></td><td>Go to the list of marked parts</td></tr>
-    <tr><td><kbd>Alt</kbd> + <kbd>Shift</kbd> + <kbd>R</kbd></td><td>Preview the result before saving</td></tr>
+    <tr><td><kbd>Alt</kbd> + <kbd>Shift</kbd> + <kbd>R</kbd></td><td>Play or pause the finished video</td></tr>
+    <tr><td><kbd>Alt</kbd> + <kbd>Shift</kbd> + <kbd>,</kbd></td><td>Preview: back one part</td></tr>
+    <tr><td><kbd>Alt</kbd> + <kbd>Shift</kbd> + <kbd>.</kbd></td><td>Preview: forward one part</td></tr>
     <tr><td><kbd>Alt</kbd> + <kbd>Shift</kbd> + <kbd>X</kbd></td><td>Cut the video</td></tr>
     <tr><td><kbd>Alt</kbd> + <kbd>Shift</kbd> + <kbd>C</kbd></td><td>Clear all the marked parts</td></tr>
     <tr><td><kbd>Alt</kbd> + <kbd>Shift</kbd> + <kbd>D</kbd></td><td>Go to the download link</td></tr>
