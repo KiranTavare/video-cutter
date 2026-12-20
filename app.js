@@ -137,7 +137,8 @@ function normaliseBoundary(prefix) {
 function announceBoundarySoon(prefix) {
   window.clearTimeout(announceTimers[prefix]);
   announceTimers[prefix] = window.setTimeout(function () {
-    /* the typed time is shown beside the boxes; it is not read out */
+    say((prefix === "start" ? "Start of the part: " : "End of the part: ") +
+      Core.spoken(readBoundary(prefix)) + ".");
   }, 450);
 }
 
@@ -170,6 +171,8 @@ function stepBoundary(prefix, delta) {
   writeBoundary(prefix, c.value);
   echoBoundary(prefix);
   if (c.clamped) { sayMark(clampMessage(which, c.clamped)); updateQuick(); return; }
+  sayMark((which === "start" ? "Start" : "End") + " now at " + Core.spoken(c.value) + "." +
+    partSoFar());
   updateQuick();
 }
 
@@ -182,7 +185,12 @@ function boundaryFromPlayer(prefix, fromKey) {
   var c = clampToVideo($("player").currentTime);
   writeBoundary(prefix, c.value);
   echoBoundary(prefix);
-  if (fromKey) sayMark(prefix === "start" ? "Start mark added" : "End mark added");
+  if (fromKey) {
+    sayMark(prefix === "start" ? "Start mark added" : "End mark added");
+  } else {
+    sayMark((prefix === "start" ? "Start marked at " : "End marked at ") +
+      Core.spoken(c.value) + "." + partSoFar());
+  }
   updateQuick();
 }
 
@@ -220,8 +228,7 @@ $("btn-quick-mark").addEventListener("click", function () {
     writeBoundary("end", state.duration || 0);
     echoBoundary("start");
     echoBoundary("end");
-    /* Marking by touch says only that the mark is added: a long sentence in that moment slows
-       him down. The button's own name shows the next step. */
+    sayMark("Start mark added");
   } else if (step === "end") {
     var s = boundaryValue("start");
     if (pos <= s + 0.01) {
@@ -232,6 +239,7 @@ $("btn-quick-mark").addEventListener("click", function () {
     state.touched.end = true;
     writeBoundary("end", pos);
     echoBoundary("end");
+    sayMark("End mark added");
   } else {
     addSegment();
   }
@@ -478,6 +486,10 @@ function addSegment() {
   if (err) { say(err); return; }
   state.segments.push({ start: s, end: e });
   renderSegments();
+  var n = state.segments.length;
+  say("Part " + n + " added: from " + Core.spoken(s) + " to " + Core.spoken(e) + ", " +
+    Core.spoken(e - s) + " long. " + planText() +
+    " The next part starts at the beginning and ends at the end of the video.");
   resetBounds();
 }
 
