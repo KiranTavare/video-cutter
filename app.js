@@ -12,6 +12,7 @@ var state = {
   fileURL: null,
   duration: 0,
   segments: [],       // {start, end} in seconds, in the order they were added
+  touched: { start: false, end: false },  // has he changed this end of the part yet?
   mode: "remove",
   quality: "same",
   resultURLs: [],
@@ -35,6 +36,13 @@ function say(text) {
   window.clearTimeout(announceTimers.start);
   window.clearTimeout(announceTimers.end);
   announce($("status"), text);
+}
+/* The marks get their own live region, right beside the big buttons, so the
+   time is read out where the finger is. */
+function sayMark(text) {
+  window.clearTimeout(announceTimers.start);
+  window.clearTimeout(announceTimers.end);
+  announce($("mark-echo"), text);
 }
 function sayProgress(text) {
   var el = $("progress");
@@ -70,6 +78,33 @@ function echoBoundary(prefix) {
   var v = readBoundary(prefix);
   $(prefix + "-echo").textContent = (prefix === "start" ? "Start: " : "End: ") +
     Core.spoken(v) + ".";
+}
+
+/* Has every box of this end of the part been left empty? */
+function blankBoundary(prefix) {
+  return ["-min", "-sec", "-ms"].every(function (suffix) {
+    return String($(prefix + suffix).value).trim() === "";
+  });
+}
+
+/* The time a part starts or ends at.
+   An end he has not touched keeps the value the video gave it: the start is the
+   beginning of the video and the end is the end of it, so leaving one of them
+   alone always works. */
+function boundaryValue(prefix) {
+  var fallback = prefix === "start" ? 0 : (state.duration || 0);
+  if (!state.touched[prefix] || blankBoundary(prefix)) return fallback;
+  return readBoundary(prefix);
+}
+
+/* Put both ends back to the whole video, ready for the next part. */
+function resetBounds() {
+  writeBoundary("start", 0);
+  writeBoundary("end", state.duration || 0);
+  echoBoundary("start");
+  echoBoundary("end");
+  state.touched.start = false;
+  state.touched.end = false;
 }
 
 /* Nothing may sit outside the video: a value past the end stops at the end,
@@ -110,6 +145,7 @@ function announceBoundarySoon(prefix) {
   ["-min", "-sec", "-ms"].forEach(function (suffix) {
     var el = $(prefix + suffix);
     el.addEventListener("change", function () {
+      state.touched[prefix] = true;
       var c = normaliseBoundary(prefix);
       if (c.clamped) { say(clampMessage(prefix === "start" ? "start" : "end", c.clamped)); return; }
       announceBoundarySoon(prefix);
@@ -117,21 +153,33 @@ function announceBoundarySoon(prefix) {
   });
 });
 
+/* What the part looks like right now, said after a mark or a step. */
+function partSoFar() {
+  var s = boundaryValue("start");
+  var e = boundaryValue("end");
+  if (!(e > s)) return "";
+  return " The part is " + Core.spoken(e - s) + " long, from " + Core.spoken(s) +
+    " to " + Core.spoken(e) + ".";
+}
+
 function stepBoundary(prefix, delta) {
   var which = prefix === "start" ? "start" : "end";
+  state.touched[prefix] = true;
   var c = clampToVideo(readBoundary(prefix) + delta);
   writeBoundary(prefix, c.value);
   echoBoundary(prefix);
-  if (c.clamped) { say(clampMessage(which, c.clamped)); return; }
-  say((which === "start" ? "Start of the part: " : "End of the part: ") + Core.spoken(c.value) + ".");
+  if (c.clamped) { sayMark(clampMessage(which, c.clamped)); return; }
+  sayMark((which === "start" ? "Start" : "End") + " now at " + Core.spoken(c.value) + "." +
+    partSoFar());
 }
 
 function boundaryFromPlayer(prefix, spokenAs) {
   if (!state.file) { say("Open a video first."); return; }
+  state.touched[prefix] = true;
   var c = clampToVideo($("player").currentTime);
   writeBoundary(prefix, c.value);
   echoBoundary(prefix);
-  say(spokenAs + " " + Core.spoken(c.value) + ".");
+  sayMark(spokenAs + " " + Core.spoken(c.value) + "." + partSoFar());
 }
 
 $("btn-start-minus1").addEventListener("click", function () { stepBoundary("start", -1); });
@@ -207,6 +255,8 @@ function afterLength(file, duration) {
   writeBoundary("end", state.duration);
   echoBoundary("start");
   echoBoundary("end");
+  state.touched.start = false;
+  state.touched.end = false;
   updatePlan();
   say("Video opened. " + file.name + " is " + Core.spokenLength(state.duration) +
     " long. Mark the start and the end of the first part, in minutes, seconds and milliseconds.");
@@ -306,8 +356,8 @@ $("btn-preview-part").addEventListener("click", previewMarkedPart);
 
 function previewMarkedPart() {
   if (!state.file) { say("Open a video first."); return; }
-  var s = readBoundary("start"), e = readBoundary("end");
-  var err = Core.checkSegment(s, e, state.duration, []);
+  var s = boundaryValue("start"), e = boundaryValue("end");
+  var err = Core.checkSegment(s, e, state.duration);
   if (err) { say(err); return; }
   playRange(s, e, "Playing the part you are marking, from " + Core.spoken(s) + " to " +
     Core.spoken(e) + ".");
@@ -315,19 +365,16 @@ function previewMarkedPart() {
 
 function addSegment() {
   if (!state.file) { say("Open a video first."); return; }
-  var s = readBoundary("start"), e = readBoundary("end");
-  var err = Core.checkSegment(s, e, state.duration, state.segments);
+  var s = boundaryValue("start"), e = boundaryValue("end");
+  var err = Core.checkSegment(s, e, state.duration);
   if (err) { say(err); return; }
   state.segments.push({ start: s, end: e });
   renderSegments();
   var n = state.segments.length;
   say("Part " + n + " added: from " + Core.spoken(s) + " to " + Core.spoken(e) + ", " +
     Core.spoken(e - s) + " long. " + planText() +
-    " The next part starts at zero and ends at the full length.");
-  writeBoundary("start", 0);
-  writeBoundary("end", state.duration);
-  echoBoundary("start");
-  echoBoundary("end");
+    " The next part starts at the beginning and ends at the end of the video.");
+  resetBounds();
 }
 
 /* ---------------- the list of marked parts ---------------- */
@@ -402,8 +449,7 @@ function renderSegments() {
         var which = cs.clamped ? "start" : "end";
         say("Part " + (i + 1) + ": " + clampMessage(which, cs.clamped || ce.clamped));
       }
-      var others = state.segments.filter(function (_, k) { return k !== i; });
-      var err = Core.checkSegment(s, e, state.duration, others);
+      var err = Core.checkSegment(s, e, state.duration);
       if (err) { say("Part " + (i + 1) + ": " + err); return; }
       state.segments[i] = { start: s, end: e };
       writeBoundary("seg-" + i + "-start", s);
@@ -439,7 +485,8 @@ function removeSegment(i) {
 function planText() {
   if (!state.segments.length) return "No parts marked yet.";
   var p = Core.plan(state.segments, state.duration, state.mode);
-  return p.error ? p.error : p.text;
+  if (p.error) return p.error;
+  return p.text + (p.note ? " " + p.note : "");
 }
 
 function updatePlan() {
@@ -777,6 +824,8 @@ $("btn-reset").addEventListener("click", function () {
   writeBoundary("end", 0);
   echoBoundary("start");
   echoBoundary("end");
+  state.touched.start = false;
+  state.touched.end = false;
   renderSegments();
   $("plan").textContent = "";
   say("Cleared. Open a video to start again.");
@@ -784,6 +833,19 @@ $("btn-reset").addEventListener("click", function () {
 });
 
 /* ---------------- keyboard shortcuts ---------------- */
+
+/* Alt + Shift + a number steps one end of the part by a second or a tenth.
+   Read from e.code, because Shift turns 1 into ! in e.key. */
+var STEP_KEYS = {
+  1: "btn-start-minus1", 2: "btn-start-plus1",
+  3: "btn-end-minus1", 4: "btn-end-plus1",
+  5: "btn-start-minus01", 6: "btn-start-plus01",
+  7: "btn-end-minus01", 8: "btn-end-plus01"
+};
+function stepKey(code) {
+  var m = /^(?:Digit|Numpad)([1-8])$/.exec(code || "");
+  return m ? STEP_KEYS[m[1]] : "";
+}
 
 document.addEventListener("keydown", function (e) {
   if (!e.altKey || !e.shiftKey || e.ctrlKey || e.metaKey) return;
@@ -812,6 +874,7 @@ document.addEventListener("keydown", function (e) {
     if (first) first.focus(); else say("No parts marked yet.");
   }
   else if (k === "x") { doCut(); }
+  else if (stepKey(code)) { $(stepKey(code)).click(); }
   else if (k === "d") {
     var link = document.querySelector("#results a.download");
     if (link) link.focus(); else say("There is no cut video yet.");
