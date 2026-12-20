@@ -1,4 +1,4 @@
-const CACHE = "video-cutter-v15";
+const CACHE = "video-cutter-v16";
 const SHELL = ["./", "./index.html", "./app.js", "./cutter-core.js", "./ffmpeg.js",
   "./814.ffmpeg.js", "./manifest.json", "./icon-192.png", "./icon-512.png"];
 

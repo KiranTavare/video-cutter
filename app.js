@@ -819,7 +819,8 @@ async function doCut() {
     state.abort = new AbortController();
     var signal = state.abort.signal;
     var typed = ($("result-name").value || "").trim().replace(/[\\/:*?"<>|]/g, "");
-    var base = typed || (state.file.name.replace(/\.[^.]+$/, "") || "video");
+    /* A name he typed is used exactly as it is; the video's own name gets "-cut" added. */
+    var base = typed || ((state.file.name.replace(/\.[^.]+$/, "") || "video") + "-cut");
 
     if (fresh.separate) {
       var outputs = [];
@@ -944,11 +945,11 @@ function showJoinedResult(base, blob, outLength, plan) {
   var link = document.createElement("a");
   link.className = "download";
   link.href = url;
-  link.setAttribute("download", base + "-cut.mp4");
+  link.setAttribute("download", base + ".mp4");
   link.textContent = "Download the cut video (" + Core.spokenLength(outLength) + ", " +
     megabytes(blob) + " megabytes)";
   $("results").appendChild(link);
-  $("results").appendChild(shareButton(blob, base + "-cut.mp4", "the saved video"));
+  $("results").appendChild(shareButton(blob, base + ".mp4", "the saved video"));
   $("result-player").src = url;
   var removed = plan.mode === "remove"
     ? "You removed " + Core.plural(state.segments.length, "part", "parts") + ", " +
