@@ -105,6 +105,7 @@ function resetBounds() {
   echoBoundary("end");
   state.touched.start = false;
   state.touched.end = false;
+  updateQuick();
 }
 
 /* Nothing may sit outside the video: a value past the end stops at the end,
@@ -147,6 +148,7 @@ function announceBoundarySoon(prefix) {
     el.addEventListener("change", function () {
       state.touched[prefix] = true;
       var c = normaliseBoundary(prefix);
+      updateQuick();
       if (c.clamped) { say(clampMessage(prefix === "start" ? "start" : "end", c.clamped)); return; }
       announceBoundarySoon(prefix);
     });
@@ -168,9 +170,10 @@ function stepBoundary(prefix, delta) {
   var c = clampToVideo(readBoundary(prefix) + delta);
   writeBoundary(prefix, c.value);
   echoBoundary(prefix);
-  if (c.clamped) { sayMark(clampMessage(which, c.clamped)); return; }
+  if (c.clamped) { sayMark(clampMessage(which, c.clamped)); updateQuick(); return; }
   sayMark((which === "start" ? "Start" : "End") + " now at " + Core.spoken(c.value) + "." +
     partSoFar());
+  updateQuick();
 }
 
 function boundaryFromPlayer(prefix, spokenAs) {
@@ -180,7 +183,61 @@ function boundaryFromPlayer(prefix, spokenAs) {
   writeBoundary(prefix, c.value);
   echoBoundary(prefix);
   sayMark(spokenAs + " " + Core.spoken(c.value) + "." + partSoFar());
+  updateQuick();
 }
+
+/* ---------------- the one button that is always in reach ----------------
+   On a phone the screen reader keeps the reader's own gestures, and a web page
+   cannot hear the phone's volume keys. So one large button sits at the bottom of
+   the screen and never moves. Its name says what the next press will do: mark the
+   start, then mark the end, then add the part. */
+
+function nextQuickStep() {
+  if (!state.touched.start) return "start";
+  if (!state.touched.end) return "end";
+  return "add";
+}
+
+function updateQuick() {
+  var bar = $("quickbar");
+  if (!bar) return;
+  bar.hidden = !state.file;
+  var step = nextQuickStep();
+  $("btn-quick-mark").textContent = step === "start" ? "Mark start here"
+    : step === "end" ? "Mark end here" : "Add this part";
+}
+
+$("btn-quick-mark").addEventListener("click", function () {
+  if (!state.file) { say("Open a video first."); return; }
+  var step = nextQuickStep();
+  var pos = clampToVideo($("player").currentTime).value;
+
+  if (step === "start") {
+    /* a new part begins: the end goes back to the end of the video */
+    state.touched.start = true;
+    state.touched.end = false;
+    writeBoundary("start", pos);
+    writeBoundary("end", state.duration || 0);
+    echoBoundary("start");
+    echoBoundary("end");
+    sayMark("Start marked at " + Core.spoken(pos) + ". Next, mark the end.");
+  } else if (step === "end") {
+    var s = boundaryValue("start");
+    if (pos <= s + 0.01) {
+      sayMark("The end has to be later than the start. Play on a little, then press again.");
+      updateQuick();
+      return;
+    }
+    state.touched.end = true;
+    writeBoundary("end", pos);
+    echoBoundary("end");
+    sayMark("End marked at " + Core.spoken(pos) + ". The part is " +
+      Core.spoken(pos - s) + " long. Next, add the part.");
+  } else {
+    addSegment();
+  }
+  updateQuick();
+});
 
 $("btn-start-minus1").addEventListener("click", function () { stepBoundary("start", -1); });
 $("btn-start-plus1").addEventListener("click", function () { stepBoundary("start", 1); });
@@ -210,6 +267,7 @@ function openFile(file) {
   state.segments = [];
   renderSegments();
   state.duration = 0;
+  updateQuick();
 
   if (state.fileURL) URL.revokeObjectURL(state.fileURL);
   state.fileURL = URL.createObjectURL(file);
@@ -591,6 +649,7 @@ function probe(ff, name) {
 $("btn-cut").addEventListener("click", doCut);
 
 var ALWAYS_ON = ["file", "btn-add", "btn-cut", "btn-reset", "quality",
+  "btn-quick-mark",
   "btn-start-minus1", "btn-start-plus1", "btn-start-minus01", "btn-start-plus01",
   "btn-end-minus1", "btn-end-plus1", "btn-end-minus01", "btn-end-plus01",
   "btn-start-here", "btn-end-here", "btn-preview-part",
@@ -829,6 +888,7 @@ $("btn-reset").addEventListener("click", function () {
   renderSegments();
   $("plan").textContent = "";
   say("Cleared. Open a video to start again.");
+  updateQuick();
   $("file").focus();
 });
 
@@ -868,6 +928,7 @@ document.addEventListener("keydown", function (e) {
   else if (k === "s") { $("start-min").focus(); }
   else if (k === "e") { $("end-min").focus(); }
   else if (k === "a") { addSegment(); }
+  else if (k === "m") { $("btn-quick-mark").click(); }
   else if (k === "v") { previewMarkedPart(); }
   else if (k === "l") {
     var first = document.querySelector("#segment-list input, #segment-list button");
