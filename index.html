@@ -55,6 +55,25 @@
   .row > div { flex: 0 1 auto; min-width: 0; max-width: 100%; }
   .btns { display: flex; flex-wrap: wrap; gap: .4rem; margin-top: .4rem; }
   .btns button { margin: 0; }
+  /* Large targets, so a part can be marked on a phone by touch, without seeing it. */
+  button.big {
+    display: block; width: 100%; min-height: 4.4rem; font-size: 1.3rem;
+    padding: 1rem; margin: .5rem 0; text-align: center; border-width: 3px;
+    touch-action: manipulation;
+  }
+  .bigrow { display: flex; flex-wrap: wrap; gap: .6rem; margin: .5rem 0; }
+  .bigrow > button {
+    flex: 1 1 9rem; min-height: 3.8rem; font-size: 1.05rem; padding: .8rem .6rem;
+    margin: 0; touch-action: manipulation;
+  }
+  .mark-echo {
+    border: 2px solid #10316b; border-radius: .4rem; padding: .7rem .9rem;
+    background: #fff; color: #10131a; font-weight: 700; min-height: 1.5em; margin: .8rem 0;
+  }
+  @media (prefers-color-scheme: dark) {
+    .mark-echo { background: #0b0f16; color: #f2f4f8; }
+  }
+  h3 { font-size: 1.05rem; margin: 1.2rem 0 .4rem; }
   fieldset { border: 1px solid #cfd6e4; border-radius: .5rem; padding: .6rem .8rem; margin: .8rem 0; }
   legend { font-weight: 700; padding: 0 .3rem; }
   ol#segment-list { padding-left: 0; list-style: none; }
@@ -92,7 +111,7 @@
 </head>
 <body>
 <h1>Video Cutter</h1>
-<p>Cut parts out of a video by typing their start and end times. You can mark two, three or more parts and cut them all out in one go. Everything happens on your own device; your video is never uploaded anywhere.</p>
+<p>Cut parts out of a video by marking their start and end times. You can mark two, three or more parts, even parts that share time, and cut them all out in one go. Everything happens on your own device; your video is never uploaded anywhere.</p>
 
 <p id="status" role="status" aria-live="assertive" aria-atomic="true">Ready. Start by opening a video.</p>
 <p id="progress" role="status" aria-live="polite" aria-atomic="true" hidden></p>
@@ -109,7 +128,7 @@
   <h2 id="h-listen">2. Listen to find the parts</h2>
   <p id="listen-hint">Open a video first. Then you can play it here and note the times you want to cut.</p>
   <div id="listen-body" hidden>
-    <p class="hint">Play the video and note the times you want to cut. While it plays, Alt+Shift+[ marks the start and Alt+Shift+] marks the end.</p>
+    <p class="hint">Play the video and note the times you want to cut. While it plays, Alt+Shift+[ marks the start and Alt+Shift+] marks the end. The big buttons in the next section do the same, and are easier on a phone.</p>
     <video id="player" controls playsinline preload="metadata" aria-label="Video preview"></video>
     <div class="btns">
       <button type="button" id="btn-play">Play</button>
@@ -124,9 +143,47 @@
 
 <section class="card" aria-labelledby="h-mark">
   <h2 id="h-mark">3. Mark a part</h2>
-  <p class="hint">Fill in the minutes, seconds and milliseconds. Each box can be typed in; on a computer the up and down arrow keys step it. While the video plays, Alt+Shift+[ marks the start and Alt+Shift+] marks the end.</p>
+  <p class="hint">Play the video. When it reaches the moment the part should start, press <strong>Mark start here</strong>. Play on to where the part should end and press <strong>Mark end here</strong>. Then press <strong>Add this part</strong>. The buttons are large, so they are easy to find by touch, and every mark is read out with its time.</p>
+
   <fieldset>
-    <legend>Start of the part</legend>
+    <legend>Mark the start</legend>
+    <button type="button" class="big" id="btn-start-here">Mark start here</button>
+    <div class="bigrow">
+      <button type="button" id="btn-start-minus1">Start: one second earlier</button>
+      <button type="button" id="btn-start-plus1">Start: one second later</button>
+    </div>
+    <div class="btns">
+      <button type="button" id="btn-start-minus01">Start: a tenth of a second earlier</button>
+      <button type="button" id="btn-start-plus01">Start: a tenth of a second later</button>
+    </div>
+    <p id="start-echo" class="hint">Start: 0 seconds.</p>
+  </fieldset>
+
+  <fieldset>
+    <legend>Mark the end</legend>
+    <button type="button" class="big" id="btn-end-here">Mark end here</button>
+    <div class="bigrow">
+      <button type="button" id="btn-end-minus1">End: one second earlier</button>
+      <button type="button" id="btn-end-plus1">End: one second later</button>
+    </div>
+    <div class="btns">
+      <button type="button" id="btn-end-minus01">End: a tenth of a second earlier</button>
+      <button type="button" id="btn-end-plus01">End: a tenth of a second later</button>
+    </div>
+    <p id="end-echo" class="hint">End: 0 seconds.</p>
+  </fieldset>
+
+  <p id="mark-echo" class="mark-echo" role="status" aria-live="assertive" aria-atomic="true"></p>
+
+  <div class="btns">
+    <button type="button" class="primary big" id="btn-add">Add this part</button>
+    <button type="button" id="btn-preview-part">Play the part you are marking</button>
+  </div>
+
+  <h3>Or type the times</h3>
+  <p class="hint">Each box can be typed in; on a computer the up and down arrow keys step it. A start you leave alone is the beginning of the video, and an end you leave alone is the end of the video.</p>
+  <fieldset>
+    <legend>Type the start</legend>
     <div class="row">
       <div><label for="start-min">Start: minutes</label>
         <input type="number" id="start-min" inputmode="numeric" min="0" step="1" value="0"></div>
@@ -135,17 +192,9 @@
       <div><label for="start-ms">Start: milliseconds</label>
         <input type="number" id="start-ms" inputmode="numeric" min="0" max="999" step="10" value="0"></div>
     </div>
-    <div class="btns">
-      <button type="button" id="btn-start-minus1">Start: one second earlier</button>
-      <button type="button" id="btn-start-plus1">Start: one second later</button>
-      <button type="button" id="btn-start-minus01">Start: a tenth of a second earlier</button>
-      <button type="button" id="btn-start-plus01">Start: a tenth of a second later</button>
-      <button type="button" id="btn-start-here">Start from where the video is playing</button>
-    </div>
-    <p id="start-echo" class="hint">Start: 0 seconds.</p>
   </fieldset>
   <fieldset>
-    <legend>End of the part</legend>
+    <legend>Type the end</legend>
     <div class="row">
       <div><label for="end-min">End: minutes</label>
         <input type="number" id="end-min" inputmode="numeric" min="0" step="1" value="0"></div>
@@ -154,19 +203,7 @@
       <div><label for="end-ms">End: milliseconds</label>
         <input type="number" id="end-ms" inputmode="numeric" min="0" max="999" step="10" value="0"></div>
     </div>
-    <div class="btns">
-      <button type="button" id="btn-end-minus1">End: one second earlier</button>
-      <button type="button" id="btn-end-plus1">End: one second later</button>
-      <button type="button" id="btn-end-minus01">End: a tenth of a second earlier</button>
-      <button type="button" id="btn-end-plus01">End: a tenth of a second later</button>
-      <button type="button" id="btn-end-here">End from where the video is playing</button>
-    </div>
-    <p id="end-echo" class="hint">End: 0 seconds.</p>
   </fieldset>
-  <div class="btns">
-    <button type="button" class="primary" id="btn-add">Add this part</button>
-    <button type="button" id="btn-preview-part">Play the part you are marking</button>
-  </div>
 </section>
 
 <section class="card" aria-labelledby="h-parts">
@@ -224,6 +261,14 @@
     <tr><td><kbd>Alt</kbd> + <kbd>Shift</kbd> + <kbd>B</kbd></td><td>Play from the very beginning</td></tr>
     <tr><td><kbd>Alt</kbd> + <kbd>Shift</kbd> + <kbd>[</kbd></td><td>Mark the start at the place the video is playing</td></tr>
     <tr><td><kbd>Alt</kbd> + <kbd>Shift</kbd> + <kbd>]</kbd></td><td>Mark the end at the place the video is playing</td></tr>
+    <tr><td><kbd>Alt</kbd> + <kbd>Shift</kbd> + <kbd>1</kbd></td><td>Start: one second earlier</td></tr>
+    <tr><td><kbd>Alt</kbd> + <kbd>Shift</kbd> + <kbd>2</kbd></td><td>Start: one second later</td></tr>
+    <tr><td><kbd>Alt</kbd> + <kbd>Shift</kbd> + <kbd>3</kbd></td><td>End: one second earlier</td></tr>
+    <tr><td><kbd>Alt</kbd> + <kbd>Shift</kbd> + <kbd>4</kbd></td><td>End: one second later</td></tr>
+    <tr><td><kbd>Alt</kbd> + <kbd>Shift</kbd> + <kbd>5</kbd></td><td>Start: a tenth of a second earlier</td></tr>
+    <tr><td><kbd>Alt</kbd> + <kbd>Shift</kbd> + <kbd>6</kbd></td><td>Start: a tenth of a second later</td></tr>
+    <tr><td><kbd>Alt</kbd> + <kbd>Shift</kbd> + <kbd>7</kbd></td><td>End: a tenth of a second earlier</td></tr>
+    <tr><td><kbd>Alt</kbd> + <kbd>Shift</kbd> + <kbd>8</kbd></td><td>End: a tenth of a second later</td></tr>
     <tr><td><kbd>Alt</kbd> + <kbd>Shift</kbd> + <kbd>W</kbd></td><td>Where am I? Says the playing position</td></tr>
     <tr><td><kbd>Alt</kbd> + <kbd>Shift</kbd> + <kbd>S</kbd></td><td>Go to the start minutes box</td></tr>
     <tr><td><kbd>Alt</kbd> + <kbd>Shift</kbd> + <kbd>E</kbd></td><td>Go to the end minutes box</td></tr>
