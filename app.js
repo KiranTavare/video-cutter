@@ -137,8 +137,7 @@ function normaliseBoundary(prefix) {
 function announceBoundarySoon(prefix) {
   window.clearTimeout(announceTimers[prefix]);
   announceTimers[prefix] = window.setTimeout(function () {
-    say((prefix === "start" ? "Start of the part: " : "End of the part: ") +
-      Core.spoken(readBoundary(prefix)) + ".");
+    /* the typed time is shown beside the boxes; it is not read out */
   }, 450);
 }
 
@@ -171,18 +170,19 @@ function stepBoundary(prefix, delta) {
   writeBoundary(prefix, c.value);
   echoBoundary(prefix);
   if (c.clamped) { sayMark(clampMessage(which, c.clamped)); updateQuick(); return; }
-  sayMark((which === "start" ? "Start" : "End") + " now at " + Core.spoken(c.value) + "." +
-    partSoFar());
   updateQuick();
 }
 
-function boundaryFromPlayer(prefix, spokenAs) {
+/* Only the marking shortcut keys speak, and only the two short words: "Start mark added",
+   "End mark added". A button pressed by touch leaves it to the screen reader to read its own
+   label, so nothing else is said and no time is read out. */
+function boundaryFromPlayer(prefix, fromKey) {
   if (!state.file) { say("Open a video first."); return; }
   state.touched[prefix] = true;
   var c = clampToVideo($("player").currentTime);
   writeBoundary(prefix, c.value);
   echoBoundary(prefix);
-  sayMark(spokenAs + " " + Core.spoken(c.value) + "." + partSoFar());
+  if (fromKey) sayMark(prefix === "start" ? "Start mark added" : "End mark added");
   updateQuick();
 }
 
@@ -222,7 +222,6 @@ $("btn-quick-mark").addEventListener("click", function () {
     echoBoundary("end");
     /* Marking by touch says only that the mark is added: a long sentence in that moment slows
        him down. The button's own name shows the next step. */
-    sayMark("Start mark added");
   } else if (step === "end") {
     var s = boundaryValue("start");
     if (pos <= s + 0.01) {
@@ -233,7 +232,6 @@ $("btn-quick-mark").addEventListener("click", function () {
     state.touched.end = true;
     writeBoundary("end", pos);
     echoBoundary("end");
-    sayMark("End mark added");
   } else {
     addSegment();
   }
@@ -249,10 +247,10 @@ $("btn-end-plus1").addEventListener("click", function () { stepBoundary("end", 1
 $("btn-end-minus01").addEventListener("click", function () { stepBoundary("end", -0.1); });
 $("btn-end-plus01").addEventListener("click", function () { stepBoundary("end", 0.1); });
 $("btn-start-here").addEventListener("click", function () {
-  boundaryFromPlayer("start", "Start marked at");
+  boundaryFromPlayer("start", false);
 });
 $("btn-end-here").addEventListener("click", function () {
-  boundaryFromPlayer("end", "End marked at");
+  boundaryFromPlayer("end", false);
 });
 
 /* ---------------- opening a video ---------------- */
@@ -354,7 +352,6 @@ $("btn-play").addEventListener("click", function () {
 });
 $("btn-pause").addEventListener("click", function () {
   stopPlayback();
-  say("Paused at " + Core.spoken($("player").currentTime) + ".");
 });
 $("btn-restart").addEventListener("click", function () {
   if (!state.file) { say("Open a video first."); return; }
@@ -407,10 +404,7 @@ function playRange(start, end) {
   p.currentTime = start;
   p.play();
   state.stopTimer = window.setTimeout(function () {
-    if (state.playStopAt != null) {
-      stopPlayback();
-      say("End of the part.");
-    }
+    if (state.playStopAt != null) stopPlayback();
   }, Math.max(0, (end - start) * 1000) + 60);
 }
 function playPart(i) {
@@ -446,27 +440,24 @@ function paintPlayButtons() {
   if (result) result.textContent = "Play or pause the finished video";
 }
 /* The same button again, while the stretch plays: pause it and say where. */
-function pauseStretch(what) {
-  var at = $("player").currentTime;
+function pauseStretch() {
   stopPlayback();
-  say("Paused " + what + " at " + Core.spoken(at) + ".");
 }
 function togglePart(i) {
-  if (isPlayingStretch("part-" + i)) { pauseStretch(spokenPart(i)); return; }
+  if (isPlayingStretch("part-" + i)) { pauseStretch(); return; }
   playPart(i);
 }
 $("player").addEventListener("timeupdate", function () {
   if (state.playStopAt == null || $("player").currentTime < state.playStopAt - 0.03) return;
   if (preview.on) { previewCheck(); return; }
   stopPlayback();
-  say("End of the part.");
 });
 
 /* ---------------- marking a part ---------------- */
 
 $("btn-add").addEventListener("click", addSegment);
 $("btn-preview-part").addEventListener("click", function () {
-  if (isPlayingStretch("marked")) { pauseStretch("the part you are marking"); return; }
+  if (isPlayingStretch("marked")) { pauseStretch(); return; }
   previewMarkedPart();
 });
 $("btn-clear-marks").addEventListener("click", clearMarks);
@@ -487,10 +478,6 @@ function addSegment() {
   if (err) { say(err); return; }
   state.segments.push({ start: s, end: e });
   renderSegments();
-  var n = state.segments.length;
-  say("Part " + n + " added: from " + Core.spoken(s) + " to " + Core.spoken(e) + ", " +
-    Core.spoken(e - s) + " long. " + planText() +
-    " The next part starts at the beginning and ends at the end of the video.");
   resetBounds();
 }
 
@@ -890,7 +877,6 @@ function showSeparateResults(base, outputs) {
     playBtn.addEventListener("click", function () {
       $("result-player").src = url;
       $("result-player").play();
-      say("Playing part " + (i + 1) + " result, " + Core.spoken(o.length) + " long.");
     });
     var btns = document.createElement("p");
     btns.appendChild(link);
@@ -970,7 +956,6 @@ function togglePreviewPlay() {
   } else {
     preview.paused = true;
     pl.pause();
-    say("Paused the finished video at " + Core.spoken(pl.currentTime) + ".");
   }
   paintPreviewButtons();
 }
@@ -992,7 +977,6 @@ function endPreview() {
   stopPreviewTimer();
   $("player").pause();
   paintPreviewButtons();
-  say("End of the finished video.");
 }
 
 /* The end of a stretch is checked on a timer as well as on timeupdate: a phone can go a long
@@ -1107,15 +1091,15 @@ document.addEventListener("keydown", function (e) {
   if (k === "o") { $("file").focus(); $("file").click(); }
   else if (k === "p") {
     if ($("player").paused) { $("player").play(); }
-    else { $("player").pause(); say("Paused at " + Core.spoken($("player").currentTime) + "."); }
+    else { $("player").pause(); }
   }
   else if (k === "b") { $("btn-restart").click(); }
   else if (k === "w") { $("btn-where").click(); }
   else if (code === "BracketLeft" || k === "[") {
-    boundaryFromPlayer("start", "Start marked at");
+    boundaryFromPlayer("start", true);
   }
   else if (code === "BracketRight" || k === "]") {
-    boundaryFromPlayer("end", "End marked at");
+    boundaryFromPlayer("end", true);
   }
   else if (k === "s") { $("start-min").focus(); }
   else if (k === "e") { $("end-min").focus(); }
