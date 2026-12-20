@@ -161,6 +161,22 @@
 
 <section class="card" aria-labelledby="h-mark">
   <h2 id="h-mark">3. Mark a part</h2>
+  <fieldset>
+    <legend>What to do with the marked parts</legend>
+    <div>
+      <input type="radio" id="mode-remove" name="mode" value="remove" checked>
+      <label for="mode-remove" style="display:inline;font-weight:600">Remove the marked parts and keep everything else, as one video</label>
+    </div>
+    <div>
+      <input type="radio" id="mode-keep" name="mode" value="keep">
+      <label for="mode-keep" style="display:inline;font-weight:600">Keep only the marked parts, joined into one video</label>
+    </div>
+    <div>
+      <input type="radio" id="mode-separate" name="mode" value="separate">
+      <label for="mode-separate" style="display:inline;font-weight:600">Keep only the marked parts, each part as its own video</label>
+    </div>
+  </fieldset>
+
   <p class="hint">Play the video. When it reaches the moment the part should start, press <strong>Mark start here</strong>. Play on to where the part should end and press <strong>Mark end here</strong>. Then press <strong>Add this part</strong>. The buttons are large, so they are easy to find by touch. Nothing is spoken over the video: the marking keys Alt+Shift+[ and Alt+Shift+] say only "Start mark added" or "End mark added", and a button you press yourself is read by your screen reader.</p>
 
   <fieldset>
@@ -239,22 +255,7 @@
 </section>
 
 <section class="card" aria-labelledby="h-what">
-  <h2 id="h-what">5. What to do with the marked parts</h2>
-  <fieldset>
-    <legend>What to do with the marked parts</legend>
-    <div>
-      <input type="radio" id="mode-remove" name="mode" value="remove" checked>
-      <label for="mode-remove" style="display:inline;font-weight:600">Remove the marked parts and keep everything else, as one video</label>
-    </div>
-    <div>
-      <input type="radio" id="mode-keep" name="mode" value="keep">
-      <label for="mode-keep" style="display:inline;font-weight:600">Keep only the marked parts, joined into one video</label>
-    </div>
-    <div>
-      <input type="radio" id="mode-separate" name="mode" value="separate">
-      <label for="mode-separate" style="display:inline;font-weight:600">Keep only the marked parts, each part as its own video</label>
-    </div>
-  </fieldset>
+  <h2 id="h-what">5. Cut the video</h2>
   <label for="quality" style="margin-top:.8rem">Size of the result</label>
   <select id="quality" style="font-size:1rem;padding:.45rem;border:2px solid #5b6b86;border-radius:.35rem">
     <option value="same" selected>Same picture size as the original (slower)</option>

@@ -600,6 +600,14 @@ function removeSegment(i) {
     Core.spoken(gone.end) + ". " + planText());
 }
 
+/* What the chosen mode will do, in one sentence. It is said when the page opens and whenever
+   the choice changes. */
+function modeSentence() {
+  if (state.mode === "remove") return "The marked parts will be removed and the rest kept.";
+  if (state.mode === "separate") return "Each marked part will be saved as its own video.";
+  return "Only the marked parts will be kept, joined together.";
+}
+
 function planText() {
   if (!state.segments.length) return "No parts marked yet.";
   var p = Core.plan(state.segments, state.duration, state.mode);
@@ -615,12 +623,7 @@ document.querySelectorAll('input[name="mode"]').forEach(function (r) {
   r.addEventListener("change", function () {
     state.mode = r.value;
     updatePlan();
-    var lead = state.mode === "remove"
-      ? "The marked parts will be removed and the rest kept. "
-      : state.mode === "separate"
-        ? "Each marked part will be saved as its own video. "
-        : "Only the marked parts will be kept, joined together. ";
-    say(lead + planText());
+    say(modeSentence() + " " + planText());
   });
 });
 $("quality").addEventListener("change", function () {
@@ -1172,6 +1175,10 @@ document.addEventListener("keydown", function (e) {
 /* ---------------- offline ---------------- */
 
 paintPlayButtons();
+
+/* The mode choices are the first thing in the marking area, so the chosen one is said at the
+   start, before he marks anything. */
+say(modeSentence());
 
 if ("serviceWorker" in navigator) {
   window.addEventListener("load", function () {
