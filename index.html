@@ -149,9 +149,12 @@
       <button type="button" id="btn-play">Play</button>
       <button type="button" id="btn-pause">Pause</button>
       <button type="button" id="btn-restart">Play from the very beginning</button>
-      <button type="button" id="btn-back">Back 10 seconds</button>
-      <button type="button" id="btn-forward">Forward 10 seconds</button>
       <button type="button" id="btn-where">Where am I?</button>
+    </div>
+    <p class="hint" id="jump-hint">These two move ten seconds at a time, and nothing else sits beside them.</p>
+    <div class="bigrow" role="group" aria-labelledby="jump-hint">
+      <button type="button" id="btn-back">Back ten seconds</button>
+      <button type="button" id="btn-forward">Forward ten seconds</button>
     </div>
   </div>
 </section>
@@ -167,10 +170,6 @@
       <button type="button" id="btn-start-minus1">Start: one second earlier</button>
       <button type="button" id="btn-start-plus1">Start: one second later</button>
     </div>
-    <div class="btns">
-      <button type="button" id="btn-start-minus01">Start: a tenth of a second earlier</button>
-      <button type="button" id="btn-start-plus01">Start: a tenth of a second later</button>
-    </div>
     <p id="start-echo" class="hint">Start: 0 seconds.</p>
   </fieldset>
 
@@ -181,10 +180,6 @@
       <button type="button" id="btn-end-minus1">End: one second earlier</button>
       <button type="button" id="btn-end-plus1">End: one second later</button>
     </div>
-    <div class="btns">
-      <button type="button" id="btn-end-minus01">End: a tenth of a second earlier</button>
-      <button type="button" id="btn-end-plus01">End: a tenth of a second later</button>
-    </div>
     <p id="end-echo" class="hint">End: 0 seconds.</p>
   </fieldset>
 
@@ -194,6 +189,20 @@
     <button type="button" class="primary big" id="btn-add">Add this part</button>
     <button type="button" id="btn-preview-part">Play the part you are marking</button>
   </div>
+
+
+  <fieldset id="fine-steps">
+    <legend>Fine steps, a tenth of a second</legend>
+    <p class="hint">For nudging an edge by a small amount. These are the fine steps; the ten second buttons are the big jumps, up in the listening section.</p>
+    <div class="btns">
+      <button type="button" id="btn-start-minus01">Start: a tenth of a second earlier</button>
+      <button type="button" id="btn-start-plus01">Start: a tenth of a second later</button>
+    </div>
+    <div class="btns">
+      <button type="button" id="btn-end-minus01">End: a tenth of a second earlier</button>
+      <button type="button" id="btn-end-plus01">End: a tenth of a second later</button>
+    </div>
+  </fieldset>
 
   <h3>Or type the times</h3>
   <p class="hint">Each box can be typed in; on a computer the up and down arrow keys step it. A start you leave alone is the beginning of the video, and an end you leave alone is the end of the video.</p>
