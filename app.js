@@ -841,6 +841,36 @@ function megabytes(blob) {
   return Math.round(blob.size / 1048576 * 10) / 10;
 }
 
+/* The browser's own share sheet, when it can take a file: on Android Chrome that is the phone's
+   share sheet, so WhatsApp, Drive, Telegram and the rest appear. Where it cannot share a file,
+   the button saves the video instead and says plainly that it did that. */
+function shareButton(blob, fileName, what) {
+  var btn = document.createElement("button");
+  btn.type = "button";
+  btn.textContent = "Share " + what;
+  btn.addEventListener("click", function () {
+    var file = null;
+    try { file = new File([blob], fileName, { type: "video/mp4" }); } catch (e) { file = null; }
+    if (file && navigator.share && navigator.canShare && navigator.canShare({ files: [file] })) {
+      say("Sharing " + what + ". Choose where it should go.");
+      navigator.share({ files: [file], title: fileName }).catch(function (err) {
+        if (err && err.name === "AbortError") say("Sharing was cancelled.");
+        else say("The share sheet could not be opened. The download link saves the same video.");
+      });
+      return;
+    }
+    var a = document.createElement("a");
+    a.href = URL.createObjectURL(blob);
+    a.download = fileName;
+    document.body.appendChild(a);
+    a.click();
+    document.body.removeChild(a);
+    window.setTimeout(function () { URL.revokeObjectURL(a.href); }, 10000);
+    say("This browser cannot share the file itself, so it has been saved to your downloads instead. You can share it from there.");
+  });
+  return btn;
+}
+
 function showJoinedResult(base, blob, outLength, plan) {
   var url = URL.createObjectURL(blob);
   state.resultURLs.push(url);
@@ -851,6 +881,7 @@ function showJoinedResult(base, blob, outLength, plan) {
   link.textContent = "Download the cut video (" + Core.spokenLength(outLength) + ", " +
     megabytes(blob) + " megabytes)";
   $("results").appendChild(link);
+  $("results").appendChild(shareButton(blob, base + "-cut.mp4", "the saved video"));
   $("result-player").src = url;
   var removed = plan.mode === "remove"
     ? "You removed " + Core.plural(state.segments.length, "part", "parts") + ", " +
@@ -893,6 +924,7 @@ function showSeparateResults(base, outputs) {
     var btns = document.createElement("p");
     btns.appendChild(link);
     btns.appendChild(playBtn);
+    btns.appendChild(shareButton(o.blob, base + "-part" + (i + 1) + ".mp4", "part " + (i + 1)));
     li.appendChild(p);
     li.appendChild(btns);
     list.appendChild(li);
