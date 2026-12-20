@@ -249,6 +249,9 @@
 
 <section class="card" aria-labelledby="h-parts">
   <h2 id="h-parts">4. The parts you marked</h2>
+  <div class="btns">
+    <button type="button" id="btn-undo">Undo the last action</button>
+  </div>
   <p id="segments-empty">No parts marked yet.</p>
   <ol id="segment-list" aria-label="The parts you marked"></ol>
   <p id="plan" class="hint"></p>
@@ -256,6 +259,10 @@
 
 <section class="card" aria-labelledby="h-what">
   <h2 id="h-what">5. Cut the video</h2>
+  <label for="result-name" style="margin-top:.8rem">Name of the saved video</label>
+  <input type="text" id="result-name" placeholder="Leave it empty to use the video's own name"
+         style="font-size:1rem;padding:.45rem;width:100%;box-sizing:border-box;border:2px solid #5b6b86;border-radius:.35rem">
+  <p class="hint">The browser decides which folder it goes in; on a phone that is usually Downloads.</p>
   <label for="quality" style="margin-top:.8rem">Size of the result</label>
   <select id="quality" style="font-size:1rem;padding:.45rem;border:2px solid #5b6b86;border-radius:.35rem">
     <option value="same" selected>Same picture size as the original (slower)</option>
@@ -313,6 +320,7 @@
     <tr><td><kbd>Alt</kbd> + <kbd>Shift</kbd> + <kbd>.</kbd></td><td>Preview: forward one part</td></tr>
     <tr><td><kbd>Alt</kbd> + <kbd>Shift</kbd> + <kbd>X</kbd></td><td>Cut the video</td></tr>
     <tr><td><kbd>Alt</kbd> + <kbd>Shift</kbd> + <kbd>C</kbd></td><td>Clear all the marked parts</td></tr>
+    <tr><td><kbd>Alt</kbd> + <kbd>Shift</kbd> + <kbd>Z</kbd></td><td>Undo the last action</td></tr>
     <tr><td><kbd>Alt</kbd> + <kbd>Shift</kbd> + <kbd>D</kbd></td><td>Go to the download link</td></tr>
   </table>
 </details>

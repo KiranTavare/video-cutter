@@ -50,6 +50,39 @@ function sayProgress(text) {
   announce(el, text);
 }
 
+/* ---------------- undo ---------------- */
+
+/* One step back: the parts list and the two marks as they were just before the last change. */
+var undoState = null;
+
+function snapshot(label) {
+  undoState = {
+    label: label,
+    segments: state.segments.map(function (s) { return { start: s.start, end: s.end }; }),
+    start: readBoundary("start"),
+    end: readBoundary("end"),
+    touched: { start: state.touched.start, end: state.touched.end }
+  };
+}
+
+function undoLast() {
+  if (!undoState) { say("There is nothing to undo."); return; }
+  var u = undoState;
+  undoState = null;
+  state.segments = u.segments;
+  writeBoundary("start", u.start);
+  writeBoundary("end", u.end);
+  echoBoundary("start");
+  echoBoundary("end");
+  state.touched.start = u.touched.start;
+  state.touched.end = u.touched.end;
+  renderSegments();
+  updateQuick();
+  say("Undone: " + u.label + ". The parts and the marks are back as they were.");
+}
+
+$("btn-undo").addEventListener("click", undoLast);
+
 /* ---------------- small helpers ---------------- */
 
 function num(el) {
@@ -166,6 +199,7 @@ function partSoFar() {
 
 function stepBoundary(prefix, delta) {
   var which = prefix === "start" ? "start" : "end";
+  snapshot("stepping the " + which);
   state.touched[prefix] = true;
   var c = clampToVideo(readBoundary(prefix) + delta);
   writeBoundary(prefix, c.value);
@@ -484,6 +518,7 @@ function addSegment() {
   var s = boundaryValue("start"), e = boundaryValue("end");
   var err = Core.checkSegment(s, e, state.duration);
   if (err) { say(err); return; }
+  snapshot("adding part " + (state.segments.length + 1));
   state.segments.push({ start: s, end: e });
   renderSegments();
   var n = state.segments.length;
@@ -593,6 +628,7 @@ function numOr0(id) {
 }
 
 function removeSegment(i) {
+  snapshot("removing part " + (i + 1));
   var gone = state.segments[i];
   state.segments.splice(i, 1);
   renderSegments();
@@ -712,7 +748,7 @@ function probe(ff, name) {
 $("btn-cut").addEventListener("click", doCut);
 
 var ALWAYS_ON = ["file", "btn-add", "btn-cut", "btn-reset", "quality",
-  "btn-preview-result", "btn-preview-back", "btn-preview-next", "btn-clear-parts",
+  "btn-preview-result", "btn-preview-back", "btn-preview-next", "btn-clear-parts", "btn-undo",
   "btn-quick-mark",
   "btn-start-minus1", "btn-start-plus1", "btn-start-minus01", "btn-start-plus01",
   "btn-end-minus1", "btn-end-plus1", "btn-end-minus01", "btn-end-plus01",
@@ -729,6 +765,31 @@ function setBusy(busy) {
   });
 }
 
+/* The screen must not go to sleep while it cuts. Where the browser has no wake lock, say so
+   once, plainly, instead of failing silently. */
+var wakeLock = null;
+function keepScreenAwake() {
+  if (!("wakeLock" in navigator) || !navigator.wakeLock) {
+    sayProgress("This browser cannot keep the screen awake, so keep the screen on yourself while it cuts.");
+    return;
+  }
+  navigator.wakeLock.request("screen").then(function (lock) {
+    wakeLock = lock;
+    lock.addEventListener("release", function () { wakeLock = null; });
+  }).catch(function () {
+    sayProgress("The screen could not be kept awake, so keep the screen on yourself while it cuts.");
+  });
+}
+function letScreenSleep() {
+  if (wakeLock) {
+    try { wakeLock.release(); } catch (e) {}
+    wakeLock = null;
+  }
+}
+document.addEventListener("visibilitychange", function () {
+  if (document.visibilityState === "visible" && state.busy && !wakeLock) keepScreenAwake();
+});
+
 async function doCut() {
   if (state.busy) return;
   if (!state.file) { say("Open a video first."); return; }
@@ -736,6 +797,7 @@ async function doCut() {
   if (p.error) { say(p.error); return; }
 
   setBusy(true);
+  keepScreenAwake();
   clearResult();
   $("progress-text").textContent = "";
   say("Cutting started. " + p.text + " This can take a while. The progress is announced.");
@@ -756,7 +818,8 @@ async function doCut() {
 
     state.abort = new AbortController();
     var signal = state.abort.signal;
-    var base = (state.file.name.replace(/\.[^.]+$/, "") || "video");
+    var typed = ($("result-name").value || "").trim().replace(/[\\/:*?"<>|]/g, "");
+    var base = typed || (state.file.name.replace(/\.[^.]+$/, "") || "video");
 
     if (fresh.separate) {
       var outputs = [];
@@ -830,6 +893,7 @@ async function doCut() {
     if (state.ff) { try { state.ff.terminate(); } catch (e) {} state.ff = null; state.ffPromise = null; }
   } finally {
     state.abort = null;
+    letScreenSleep();
     setBusy(false);
   }
 }
@@ -1056,6 +1120,7 @@ $("btn-preview-next").addEventListener("click", previewNext);
 /* Clear every marked part and start the marking again, with the video still open. */
 function clearParts() {
   if (state.busy) return;
+  snapshot("clearing all the marked parts");
   preview.on = false;
   stopPlayback();
   state.segments = [];
@@ -1069,6 +1134,7 @@ $("btn-clear-parts").addEventListener("click", clearParts);
 function clearMarks() {
   if (state.busy) return;
   if (!state.file) { say("Open a video first."); return; }
+  snapshot("clearing the marks for this part");
   resetBounds();
   say("The marks for this part are cleared. The start is back at the beginning and the end is " +
     "back at the end of the video, " + Core.spoken(state.duration) + ". The parts you have " +
@@ -1162,6 +1228,7 @@ document.addEventListener("keydown", function (e) {
   else if (k === ",") { previewBack(); }
   else if (k === ".") { previewNext(); }
   else if (k === "c") { clearParts(); }
+  else if (k === "z") { undoLast(); }
   else if (code === "Digit0" || code === "Numpad0") { clearMarks(); }
   else if (stepKey(code)) { $(stepKey(code)).click(); }
   else if (k === "d") {
