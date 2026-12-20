@@ -12,7 +12,7 @@
   :root { color-scheme: light dark; }
   html { font-size: 112%; }
   body {
-    margin: 0 auto; max-width: 46rem; padding: 1rem 1rem 4rem;
+    margin: 0 auto; max-width: 46rem; padding: 1rem 1rem 8rem;
     font-family: system-ui, -apple-system, "Segoe UI", Roboto, sans-serif;
     line-height: 1.55; background: #fff; color: #10131a;
   }
@@ -69,6 +69,21 @@
   .mark-echo {
     border: 2px solid #10316b; border-radius: .4rem; padding: .7rem .9rem;
     background: #fff; color: #10131a; font-weight: 700; min-height: 1.5em; margin: .8rem 0;
+  }
+  /* One button that never moves, so it can be found by touch without hunting. */
+  .quickbar {
+    position: fixed; left: 0; right: 0; bottom: 0; z-index: 20;
+    padding: .5rem .8rem calc(.6rem + env(safe-area-inset-bottom));
+    background: #f7f9fc; border-top: 3px solid #10316b;
+    box-shadow: 0 -2px 12px rgba(0, 0, 0, .18);
+  }
+  @media (prefers-color-scheme: dark) {
+    .quickbar { background: #1b2130; border-top-color: #6f8dc0; }
+  }
+  button.quick {
+    display: block; width: 100%; max-width: 44rem; margin: 0 auto;
+    min-height: 4.8rem; font-size: 1.3rem; padding: 1rem; border-width: 3px;
+    touch-action: manipulation;
   }
   @media (prefers-color-scheme: dark) {
     .mark-echo { background: #0b0f16; color: #f2f4f8; }
@@ -253,7 +268,7 @@
 
 <details>
   <summary>Keyboard shortcuts</summary>
-  <p>Every control also works with Tab and Enter. These keys jump straight to an action. On a phone with a screen reader, use the normal touch gestures instead.</p>
+  <p>Every control also works with Tab and Enter. These keys jump straight to an action. On a phone with a screen reader, use the big buttons, or the one at the bottom of the screen. A keyboard plugged into the phone uses these same keys.</p>
   <table>
     <tr><th>Key</th><th>What it does</th></tr>
     <tr><td><kbd>Alt</kbd> + <kbd>Shift</kbd> + <kbd>O</kbd></td><td>Open a video file</td></tr>
@@ -272,6 +287,7 @@
     <tr><td><kbd>Alt</kbd> + <kbd>Shift</kbd> + <kbd>W</kbd></td><td>Where am I? Says the playing position</td></tr>
     <tr><td><kbd>Alt</kbd> + <kbd>Shift</kbd> + <kbd>S</kbd></td><td>Go to the start minutes box</td></tr>
     <tr><td><kbd>Alt</kbd> + <kbd>Shift</kbd> + <kbd>E</kbd></td><td>Go to the end minutes box</td></tr>
+    <tr><td><kbd>Alt</kbd> + <kbd>Shift</kbd> + <kbd>M</kbd></td><td>The button at the bottom of the screen: mark the start, then the end, then add the part</td></tr>
     <tr><td><kbd>Alt</kbd> + <kbd>Shift</kbd> + <kbd>A</kbd></td><td>Add the part</td></tr>
     <tr><td><kbd>Alt</kbd> + <kbd>Shift</kbd> + <kbd>V</kbd></td><td>Play the part you are marking</td></tr>
     <tr><td><kbd>Alt</kbd> + <kbd>Shift</kbd> + <kbd>L</kbd></td><td>Go to the list of marked parts</td></tr>
@@ -279,6 +295,10 @@
     <tr><td><kbd>Alt</kbd> + <kbd>Shift</kbd> + <kbd>D</kbd></td><td>Go to the download link</td></tr>
   </table>
 </details>
+
+<div id="quickbar" class="quickbar" role="group" aria-label="Mark a part without hunting for a button" hidden>
+  <button type="button" class="quick" id="btn-quick-mark">Mark start here</button>
+</div>
 
 <script src="ffmpeg.js"></script>
 <script src="cutter-core.js"></script>
