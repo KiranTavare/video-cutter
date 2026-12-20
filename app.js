@@ -345,11 +345,12 @@ function extOf(name) {
 
 /* ---------------- playing ---------------- */
 
+/* Playing is silent: nothing is said when the sound starts, because a voice over the audio
+   disturbs him while he listens. What he does hear is the pause announcements. */
 $("btn-play").addEventListener("click", function () {
   if (!state.file) { say("Open a video first."); return; }
   setPlayingKey(null);
   $("player").play();
-  say("Playing.");
 });
 $("btn-pause").addEventListener("click", function () {
   stopPlayback();
@@ -360,7 +361,6 @@ $("btn-restart").addEventListener("click", function () {
   stopPlayback();
   $("player").currentTime = 0;
   $("player").play();
-  say("Playing from the very beginning.");
 });
 $("btn-back").addEventListener("click", function () { jump(-JUMP_SECONDS); });
 $("btn-forward").addEventListener("click", function () { jump(JUMP_SECONDS); });
@@ -400,13 +400,12 @@ function stopPlayback() {
   setPlayingKey(null);
 }
 
-function playRange(start, end, label) {
+function playRange(start, end) {
   var p = $("player");
   stopPlayback();
   state.playStopAt = end;
   p.currentTime = start;
   p.play();
-  say(label);
   state.stopTimer = window.setTimeout(function () {
     if (state.playStopAt != null) {
       stopPlayback();
@@ -417,8 +416,7 @@ function playRange(start, end, label) {
 function playPart(i) {
   var seg = state.segments[i];
   if (!seg) return;
-  playRange(seg.start, seg.end, "Playing " + spokenPart(i) + ", from " +
-    Core.spoken(seg.start) + " to " + Core.spoken(seg.end) + ".");
+  playRange(seg.start, seg.end);
   setPlayingKey("part-" + i);
 }
 
@@ -434,17 +432,18 @@ function setPlayingKey(key) {
   playingKey = key;
   paintPlayButtons();
 }
-function paintPlayButton(key, btn, what) {
-  if (!btn) return;
-  btn.textContent = (playingKey === key ? "Pause " : "Play ") + what;
-}
+/* A button that plays something keeps ONE name, "Play or pause ...", and never changes it.
+   A button whose name changes while it has focus is read out again, and that voice lands on top
+   of the sound he is listening to. The button still toggles; only its name stays put. */
 function paintPlayButtons() {
-  paintPlayButton("marked", $("btn-preview-part"), "the part you are marking");
+  var marked = $("btn-preview-part");
+  if (marked) marked.textContent = "Play or pause the part you are marking";
   state.segments.forEach(function (seg, i) {
-    paintPlayButton("part-" + i,
-      document.querySelector('#segment-list button[data-play-part="' + i + '"]'),
-      "part " + (i + 1));
+    var b = document.querySelector('#segment-list button[data-play-part="' + i + '"]');
+    if (b) b.textContent = "Play or pause part " + (i + 1);
   });
+  var result = $("btn-preview-result");
+  if (result) result.textContent = "Play or pause the finished video";
 }
 /* The same button again, while the stretch plays: pause it and say where. */
 function pauseStretch(what) {
@@ -477,8 +476,7 @@ function previewMarkedPart() {
   var s = boundaryValue("start"), e = boundaryValue("end");
   var err = Core.checkSegment(s, e, state.duration);
   if (err) { say(err); return; }
-  playRange(s, e, "Playing the part you are marking, from " + Core.spoken(s) + " to " +
-    Core.spoken(e) + ".");
+  playRange(s, e);
   setPlayingKey("marked");
 }
 
@@ -547,7 +545,7 @@ function renderSegments() {
     btns.className = "btns";
     var playBtn = document.createElement("button");
     playBtn.type = "button";
-    playBtn.textContent = "Play part " + (i + 1);
+    playBtn.textContent = "Play or pause part " + (i + 1);
     playBtn.setAttribute("data-play-part", String(i));
     playBtn.addEventListener("click", function () { togglePart(i); });
     var delBtn = document.createElement("button");
@@ -944,8 +942,6 @@ function previewResult() {
   if (!preview.intervals.length) { say("Nothing would be left in the result."); return; }
   preview.on = true;
   preview.paused = false;
-  say("Playing the finished video, part 1 of " + preview.intervals.length + ". " +
-    p.text + (p.note ? " " + p.note : ""));
   previewStep(0, true);
   startPreviewTimer();
   paintPreviewButtons();
@@ -962,7 +958,6 @@ function previewStep(i, quiet) {
   state.playStopAt = iv.end;
   pl.currentTime = iv.start;
   pl.play();
-  if (!quiet) say("Part " + (i + 1) + " of " + list.length + ".");
   paintPreviewButtons();
 }
 
@@ -972,7 +967,6 @@ function togglePreviewPlay() {
   if (preview.paused) {
     preview.paused = false;
     pl.play();
-    say("Playing again, part " + (preview.index + 1) + " of " + preview.intervals.length + ".");
   } else {
     preview.paused = true;
     pl.pause();
@@ -1019,16 +1013,9 @@ function previewCheck() {
   else endPreview();
 }
 
+/* The preview button also keeps one name, for the same reason. */
 function paintPreviewButtons() {
-  var btn = $("btn-preview-result");
-  if (btn) {
-    btn.textContent = preview.on && !preview.paused
-      ? "Pause the finished video" : "Preview the result before saving";
-  }
-  var back = $("btn-preview-back");
-  var next = $("btn-preview-next");
-  if (back) back.disabled = false;
-  if (next) next.disabled = false;
+  paintPlayButtons();
 }
 
 $("btn-preview-result").addEventListener("click", previewResult);
@@ -1119,8 +1106,8 @@ document.addEventListener("keydown", function (e) {
   var handled = true;
   if (k === "o") { $("file").focus(); $("file").click(); }
   else if (k === "p") {
-    if ($("player").paused) { $("player").play(); say("Playing."); }
-    else { $("player").pause(); say("Paused."); }
+    if ($("player").paused) { $("player").play(); }
+    else { $("player").pause(); say("Paused at " + Core.spoken($("player").currentTime) + "."); }
   }
   else if (k === "b") { $("btn-restart").click(); }
   else if (k === "w") { $("btn-where").click(); }
