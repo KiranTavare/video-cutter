@@ -62,20 +62,16 @@
     return head;
   }
 
-  /* Check one part before it is added. Returns an error sentence or "". */
-  function checkSegment(start, end, duration, existing) {
+  /* Check one part before it is added. Returns an error sentence or "".
+     Parts are cut from the original video one by one, so two parts are allowed
+     to share time: an overlap is never an error. */
+  function checkSegment(start, end, duration) {
     if (!isFinite(start) || !isFinite(end)) return "Please fill in the minutes, seconds and milliseconds.";
     if (start < 0) return "The start cannot be before zero.";
     if (duration && start >= duration) return "The start is at or after the end of the video (" + spoken(duration) + ").";
     if (end <= start) return "The end must be later than the start.";
     if (duration && end > duration + 0.001) return "The end is later than the end of the video (" + spoken(duration) + ").";
-    for (var i = 0; i < (existing || []).length; i++) {
-      var o = existing[i];
-      if (start < o.end && end > o.start) {
-        return "This part overlaps part " + (i + 1) + ", which runs from " +
-          spoken(o.start) + " to " + spoken(o.end) + ".";
-      }
-    }
+    if (end - start < MIN_PART) return "This part is too short to cut. Make it at least a tenth of a second long.";
     return "";
   }
 
@@ -85,6 +81,62 @@
 
   function totalLength(segments) {
     return segments.reduce(function (a, s) { return a + (s.end - s.start); }, 0);
+  }
+
+  /* How much of the video the marked parts cover once parts that share time are
+     counted once. Used for "remove", where a second part inside the first one
+     takes nothing extra away. */
+  function coveredLength(segments, duration) {
+    var sorted = sortSegments(segments);
+    var total = 0;
+    var from = null;
+    var to = null;
+    for (var i = 0; i < sorted.length; i++) {
+      var s = Math.max(0, sorted[i].start);
+      var e = duration ? Math.min(duration, sorted[i].end) : sorted[i].end;
+      if (from === null) { from = s; to = e; }
+      else if (s <= to) { if (e > to) to = e; }
+      else { total += to - from; from = s; to = e; }
+    }
+    if (from !== null) total += to - from;
+    return total;
+  }
+
+  /* Which parts share time with which, as pairs of part numbers: [[1, 2]]. */
+  function overlappingPairs(segments) {
+    var pairs = [];
+    for (var i = 0; i < segments.length; i++) {
+      for (var j = i + 1; j < segments.length; j++) {
+        if (segments[i].start < segments[j].end && segments[i].end > segments[j].start) {
+          pairs.push([i + 1, j + 1]);
+        }
+      }
+    }
+    return pairs;
+  }
+
+  /* "Parts 1 and 2", "Parts 1, 2 and 3" */
+  function partsWords(numbers) {
+    var unique = [];
+    numbers.forEach(function (n) { if (unique.indexOf(n) < 0) unique.push(n); });
+    unique.sort(function (a, b) { return a - b; });
+    var words = unique.map(function (n) { return "part " + n; });
+    if (!words.length) return "";
+    var head = words.length === 1 ? words[0] : listWords(words);
+    head = head.charAt(0).toUpperCase() + head.slice(1);
+    return head;
+  }
+
+  /* A short sentence for parts that share time, or "". */
+  function overlapNote(segments, mode) {
+    var pairs = overlappingPairs(segments);
+    if (!pairs.length) return "";
+    var numbers = [];
+    pairs.forEach(function (p) { numbers.push(p[0], p[1]); });
+    var who = partsWords(numbers);
+    if (mode === "remove") return who + " share some time; that stretch is removed once.";
+    if (mode === "separate") return who + " share some time; that stretch will be in both videos.";
+    return who + " share some time; that stretch will be in the video twice.";
   }
 
   /* The pieces of the video that end up in a joined result.
@@ -113,18 +165,33 @@
   function plan(segments, duration, mode) {
     if (!segments.length) return { error: "Mark at least one part first." };
     if (!duration || !isFinite(duration)) return { error: "The length of the video is not known yet." };
+    /* Every part is held inside the video. The length read from the file can be a
+       few thousandths shorter than the one the browser reported, so a part that
+       reaches the end is pulled in rather than refused. */
+    var parts = [];
     for (var i = 0; i < segments.length; i++) {
-      var err = checkSegment(segments[i].start, segments[i].end, duration, segments.slice(0, i));
-      if (err) return { error: "Part " + (i + 1) + ": " + err };
+      var s = Math.max(0, segments[i].start);
+      var e = Math.min(duration, segments[i].end);
+      if (!isFinite(s) || !isFinite(e)) {
+        return { error: "Part " + (i + 1) + ": Please fill in the minutes, seconds and milliseconds." };
+      }
+      if (s >= duration) {
+        return { error: "Part " + (i + 1) + ": The start is at or after the end of the video (" + spoken(duration) + ")." };
+      }
+      if (e - s < MIN_PART) {
+        return { error: "Part " + (i + 1) + ": The end must be later than the start." };
+      }
+      parts.push({ start: s, end: e });
     }
-    var intervals = keepIntervals(segments, duration, mode);
+    var intervals = keepIntervals(parts, duration, mode);
     if (!intervals.length) {
       return { error: mode === "remove"
         ? "The marked parts cover the whole video, so nothing would be left. Remove or shorten a part."
         : "Nothing would be left in the result." };
     }
     var kept = totalLength(intervals);
-    var marked = totalLength(segments);
+    var marked = mode === "remove" ? coveredLength(parts, duration) : totalLength(parts);
+    var note = overlapNote(parts, mode);
     var text;
     if (mode === "remove") {
       text = "Removing " + plural(segments.length, "part", "parts") + ", " + spoken(marked) +
@@ -139,10 +206,12 @@
     }
     return {
       intervals: intervals,
+      parts: parts,
       keptLength: kept,
       markedLength: marked,
       mode: mode,
       separate: mode === "separate",
+      note: note,
       text: text
     };
   }
@@ -246,6 +315,9 @@
     checkSegment: checkSegment,
     sortSegments: sortSegments,
     totalLength: totalLength,
+    coveredLength: coveredLength,
+    overlappingPairs: overlappingPairs,
+    overlapNote: overlapNote,
     keepIntervals: keepIntervals,
     plan: plan,
     ffmpegArgs: ffmpegArgs,
