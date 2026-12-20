@@ -220,7 +220,9 @@ $("btn-quick-mark").addEventListener("click", function () {
     writeBoundary("end", state.duration || 0);
     echoBoundary("start");
     echoBoundary("end");
-    sayMark("Start marked at " + Core.spoken(pos) + ". Next, mark the end.");
+    /* Marking by touch says only that the mark is added: a long sentence in that moment slows
+       him down. The button's own name shows the next step. */
+    sayMark("Start mark added");
   } else if (step === "end") {
     var s = boundaryValue("start");
     if (pos <= s + 0.01) {
@@ -231,8 +233,7 @@ $("btn-quick-mark").addEventListener("click", function () {
     state.touched.end = true;
     writeBoundary("end", pos);
     echoBoundary("end");
-    sayMark("End marked at " + Core.spoken(pos) + ". The part is " +
-      Core.spoken(pos - s) + " long. Next, add the part.");
+    sayMark("End mark added");
   } else {
     addSegment();
   }
@@ -346,6 +347,7 @@ function extOf(name) {
 
 $("btn-play").addEventListener("click", function () {
   if (!state.file) { say("Open a video first."); return; }
+  setPlayingKey(null);
   $("player").play();
   say("Playing.");
 });
@@ -392,6 +394,7 @@ function stopPlayback() {
   state.playStopAt = null;
   window.clearTimeout(state.stopTimer);
   state.stopTimer = null;
+  setPlayingKey(null);
 }
 
 function playRange(start, end, label) {
@@ -413,6 +416,42 @@ function playPart(i) {
   if (!seg) return;
   playRange(seg.start, seg.end, "Playing " + spokenPart(i) + ", from " +
     Core.spoken(seg.start) + " to " + Core.spoken(seg.end) + ".");
+  setPlayingKey("part-" + i);
+}
+
+/* A button that plays a marked stretch is a toggle: while the stretch plays the
+   button says "Pause ...", and pressing it again pauses where it has reached.
+   The button's own name always says what the next press will do. */
+var playingKey = null;   /* null, "marked", or "part-0", "part-1", ... */
+
+function isPlayingStretch(key) {
+  return playingKey === key && state.playStopAt != null;
+}
+function setPlayingKey(key) {
+  playingKey = key;
+  paintPlayButtons();
+}
+function paintPlayButton(key, btn, what) {
+  if (!btn) return;
+  btn.textContent = (playingKey === key ? "Pause " : "Play ") + what;
+}
+function paintPlayButtons() {
+  paintPlayButton("marked", $("btn-preview-part"), "the part you are marking");
+  state.segments.forEach(function (seg, i) {
+    paintPlayButton("part-" + i,
+      document.querySelector('#segment-list button[data-play-part="' + i + '"]'),
+      "part " + (i + 1));
+  });
+}
+/* The same button again, while the stretch plays: pause it and say where. */
+function pauseStretch(what) {
+  var at = $("player").currentTime;
+  stopPlayback();
+  say("Paused " + what + " at " + Core.spoken(at) + ".");
+}
+function togglePart(i) {
+  if (isPlayingStretch("part-" + i)) { pauseStretch(spokenPart(i)); return; }
+  playPart(i);
 }
 $("player").addEventListener("timeupdate", function () {
   if (state.playStopAt != null && $("player").currentTime >= state.playStopAt - 0.03) {
@@ -431,7 +470,11 @@ $("player").addEventListener("timeupdate", function () {
 /* ---------------- marking a part ---------------- */
 
 $("btn-add").addEventListener("click", addSegment);
-$("btn-preview-part").addEventListener("click", previewMarkedPart);
+$("btn-preview-part").addEventListener("click", function () {
+  if (isPlayingStretch("marked")) { pauseStretch("the part you are marking"); return; }
+  previewMarkedPart();
+});
+$("btn-clear-marks").addEventListener("click", clearMarks);
 
 function previewMarkedPart() {
   if (!state.file) { say("Open a video first."); return; }
@@ -440,6 +483,7 @@ function previewMarkedPart() {
   if (err) { say(err); return; }
   playRange(s, e, "Playing the part you are marking, from " + Core.spoken(s) + " to " +
     Core.spoken(e) + ".");
+  setPlayingKey("marked");
 }
 
 function addSegment() {
@@ -508,7 +552,8 @@ function renderSegments() {
     var playBtn = document.createElement("button");
     playBtn.type = "button";
     playBtn.textContent = "Play part " + (i + 1);
-    playBtn.addEventListener("click", function () { playPart(i); });
+    playBtn.setAttribute("data-play-part", String(i));
+    playBtn.addEventListener("click", function () { togglePart(i); });
     var delBtn = document.createElement("button");
     delBtn.type = "button";
     delBtn.textContent = "Remove part " + (i + 1);
@@ -545,6 +590,7 @@ function renderSegments() {
       });
     });
   });
+  paintPlayButtons();
   updatePlan();
 }
 
@@ -674,7 +720,7 @@ var ALWAYS_ON = ["file", "btn-add", "btn-cut", "btn-reset", "quality",
   "btn-quick-mark",
   "btn-start-minus1", "btn-start-plus1", "btn-start-minus01", "btn-start-plus01",
   "btn-end-minus1", "btn-end-plus1", "btn-end-minus01", "btn-end-plus01",
-  "btn-start-here", "btn-end-here", "btn-preview-part",
+  "btn-start-here", "btn-end-here", "btn-preview-part", "btn-clear-marks",
   "start-min", "start-sec", "start-ms", "end-min", "end-sec", "end-ms"];
 
 function setBusy(busy) {
@@ -932,6 +978,17 @@ function clearParts() {
 }
 $("btn-clear-parts").addEventListener("click", clearParts);
 
+/* Put the two marks back to the whole video. The parts already added stay. */
+function clearMarks() {
+  if (state.busy) return;
+  if (!state.file) { say("Open a video first."); return; }
+  resetBounds();
+  say("The marks for this part are cleared. The start is back at the beginning and the end is " +
+    "back at the end of the video, " + Core.spoken(state.duration) + ". The parts you have " +
+    "already added are not touched.");
+}
+$("btn-clear-marks").addEventListener("click", clearMarks);
+
 $("btn-cancel").addEventListener("click", function () {
   if (state.abort) state.abort.abort();
   say("Stopping the cutting.");
@@ -1008,7 +1065,7 @@ document.addEventListener("keydown", function (e) {
   else if (k === "e") { $("end-min").focus(); }
   else if (k === "a") { addSegment(); }
   else if (k === "m") { $("btn-quick-mark").click(); }
-  else if (k === "v") { previewMarkedPart(); }
+  else if (k === "v") { $("btn-preview-part").click(); }
   else if (k === "l") {
     var first = document.querySelector("#segment-list input, #segment-list button");
     if (first) first.focus(); else say("No parts marked yet.");
@@ -1016,6 +1073,7 @@ document.addEventListener("keydown", function (e) {
   else if (k === "x") { doCut(); }
   else if (k === "r") { previewResult(); }
   else if (k === "c") { clearParts(); }
+  else if (code === "Digit0" || code === "Numpad0") { clearMarks(); }
   else if (stepKey(code)) { $(stepKey(code)).click(); }
   else if (k === "d") {
     var link = document.querySelector("#results a.download");
@@ -1026,6 +1084,8 @@ document.addEventListener("keydown", function (e) {
 });
 
 /* ---------------- offline ---------------- */
+
+paintPlayButtons();
 
 if ("serviceWorker" in navigator) {
   window.addEventListener("load", function () {
