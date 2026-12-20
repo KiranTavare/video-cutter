@@ -317,7 +317,7 @@ function afterLength(file, duration) {
   state.touched.end = false;
   updatePlan();
   say("Video opened. " + file.name + " is " + Core.spokenLength(state.duration) +
-    " long. Mark the start and the end of the first part, in minutes, seconds and milliseconds.");
+    " long. Press Mark start here when the part should start, and Mark end here when it should end.");
   $("start-min").focus();
 }
 
