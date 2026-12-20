@@ -317,7 +317,7 @@ function afterLength(file, duration) {
   state.touched.end = false;
   updatePlan();
   say("Video opened. " + file.name + " is " + Core.spokenLength(state.duration) +
-    " long. Press Mark start here when the part should start, and Mark end here when it should end.");
+    " long. Mark the start and the end of the first part, in minutes, seconds and milliseconds.");
   $("start-min").focus();
 }
 
@@ -360,12 +360,25 @@ $("btn-restart").addEventListener("click", function () {
   $("player").play();
   say("Playing from the very beginning.");
 });
-$("btn-back").addEventListener("click", function () { jump(-10); });
-$("btn-forward").addEventListener("click", function () { jump(10); });
+$("btn-back").addEventListener("click", function () { jump(-JUMP_SECONDS); });
+$("btn-forward").addEventListener("click", function () { jump(JUMP_SECONDS); });
+/* Ten seconds, exactly, and the position is read back after the seek has landed:
+   reading it straight away can report the old time, which sounds like the button did nothing. */
+var JUMP_SECONDS = 10;
 function jump(by) {
   var p = $("player");
-  p.currentTime = Math.max(0, Math.min(state.duration || p.duration || 0, p.currentTime + by));
-  say("Now at " + Core.spoken(p.currentTime) + ".");
+  var max = state.duration || p.duration || 0;
+  var target = Math.max(0, Math.min(max, p.currentTime + by));
+  var said = false;
+  function landed() {
+    if (said) return;
+    said = true;
+    p.removeEventListener("seeked", landed);
+    say("Now at " + Core.spoken(p.currentTime) + ".");
+  }
+  p.addEventListener("seeked", landed);
+  p.currentTime = target;
+  window.setTimeout(landed, 500);
 }
 $("btn-where").addEventListener("click", function () {
   var p = $("player");
@@ -374,6 +387,7 @@ $("btn-where").addEventListener("click", function () {
 
 /* Play one stretch of the video, so both of its edges can be checked by ear. */
 function stopPlayback() {
+  preview.on = false;
   $("player").pause();
   state.playStopAt = null;
   window.clearTimeout(state.stopTimer);
@@ -402,8 +416,15 @@ function playPart(i) {
 }
 $("player").addEventListener("timeupdate", function () {
   if (state.playStopAt != null && $("player").currentTime >= state.playStopAt - 0.03) {
+    var wasPreview = preview.on;
     stopPlayback();
-    say("End of the part.");
+    if (wasPreview) {
+      preview.on = true;
+      preview.index++;
+      previewStep();
+    } else {
+      say("End of the part.");
+    }
   }
 });
 
@@ -649,6 +670,7 @@ function probe(ff, name) {
 $("btn-cut").addEventListener("click", doCut);
 
 var ALWAYS_ON = ["file", "btn-add", "btn-cut", "btn-reset", "quality",
+  "btn-preview-result", "btn-clear-parts",
   "btn-quick-mark",
   "btn-start-minus1", "btn-start-plus1", "btn-start-minus01", "btn-start-plus01",
   "btn-end-minus1", "btn-end-plus1", "btn-end-minus01", "btn-end-plus01",
@@ -853,6 +875,63 @@ function showSeparateResults(base, outputs) {
   if (first) first.focus();
 }
 
+/* ---------------- hearing the result before saving ----------------
+   The kept stretches are played one after another, so it sounds the way the saved
+   video will. */
+
+var preview = { intervals: [], index: 0, on: false };
+
+function previewSteps(plan) {
+  if (plan.separate) {
+    return state.segments.map(function (s) { return { start: s.start, end: s.end }; });
+  }
+  return plan.intervals;
+}
+
+function previewResult() {
+  if (!state.file) { say("Open a video first."); return; }
+  if (state.busy) return;
+  var p = Core.plan(state.segments, state.duration, state.mode);
+  if (p.error) { say(p.error); return; }
+  stopPlayback();
+  preview.intervals = previewSteps(p);
+  preview.index = 0;
+  preview.on = true;
+  say("Playing the result before saving. " + p.text + (p.note ? " " + p.note : ""));
+  previewStep();
+}
+
+function previewStep() {
+  if (!preview.on) return;
+  var list = preview.intervals;
+  if (preview.index >= list.length) {
+    preview.on = false;
+    say("End of the result.");
+    return;
+  }
+  var iv = list[preview.index];
+  var p = $("player");
+  state.playStopAt = iv.end;
+  if (p.currentTime < iv.start - 0.25 || p.currentTime > iv.end) {
+    p.currentTime = iv.start;
+  }
+  p.play();
+}
+
+$("btn-preview-result").addEventListener("click", previewResult);
+
+/* Clear every marked part and start the marking again, with the video still open. */
+function clearParts() {
+  if (state.busy) return;
+  preview.on = false;
+  stopPlayback();
+  state.segments = [];
+  renderSegments();
+  resetBounds();
+  say("All the marked parts are cleared. Mark a new part, or open another video.");
+}
+$("btn-clear-parts").addEventListener("click", clearParts);
+
 $("btn-cancel").addEventListener("click", function () {
   if (state.abort) state.abort.abort();
   say("Stopping the cutting.");
@@ -935,6 +1014,8 @@ document.addEventListener("keydown", function (e) {
     if (first) first.focus(); else say("No parts marked yet.");
   }
   else if (k === "x") { doCut(); }
+  else if (k === "r") { previewResult(); }
+  else if (k === "c") { clearParts(); }
   else if (stepKey(code)) { $(stepKey(code)).click(); }
   else if (k === "d") {
     var link = document.querySelector("#results a.download");
